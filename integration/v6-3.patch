@@ -1,0 +1,46 @@
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 70be821a1bb3..d6f7b5146745 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -757,6 +757,17 @@ L:	linux-scsi@vger.kernel.org
+ S:	Maintained
+ F:	drivers/scsi/aic7xxx/
+ 
++AIC8800 WIRELESS DRIVER
++M:	Zhirun Liu <zhirunliu@aicsemi.com>
++M:	Dijia Xu <dijiaxu@aicsemi.com>
++M:	Chunqiu Liu <chunqiuliu@aicsemi.com>
++R:	Liheng Wei <liheng.wei@bedmex.com>
++R:	Yanli Yang <yanli.yang@bedmex.com>
++L:	linux-wireless@vger.kernel.org
++S:	Maintained
++F:	Documentation/devicetree/bindings/net/wireless/aicsemi,aic8800d80-fmac.yaml
++F:	drivers/net/wireless/aic/
++
+ AIMSLAB FM RADIO RECEIVER DRIVER
+ M:	Hans Verkuil <hverkuil@kernel.org>
+ L:	linux-media@vger.kernel.org
+diff --git a/drivers/net/wireless/Kconfig b/drivers/net/wireless/Kconfig
+index 978976ce8e85..27f90132fb53 100644
+--- a/drivers/net/wireless/Kconfig
++++ b/drivers/net/wireless/Kconfig
+@@ -19,6 +19,7 @@ menuconfig WLAN
+ if WLAN
+ 
+ source "drivers/net/wireless/admtek/Kconfig"
++source "drivers/net/wireless/aic/Kconfig"
+ source "drivers/net/wireless/ath/Kconfig"
+ source "drivers/net/wireless/atmel/Kconfig"
+ source "drivers/net/wireless/broadcom/Kconfig"
+diff --git a/drivers/net/wireless/Makefile b/drivers/net/wireless/Makefile
+index 26f471a92719..58d9bd6be1f8 100644
+--- a/drivers/net/wireless/Makefile
++++ b/drivers/net/wireless/Makefile
+@@ -4,6 +4,7 @@
+ #
+ 
+ obj-$(CONFIG_WLAN_VENDOR_ADMTEK) += admtek/
++obj-$(CONFIG_WLAN_VENDOR_AIC) += aic/
+ obj-$(CONFIG_WLAN_VENDOR_ATH) += ath/
+ obj-$(CONFIG_WLAN_VENDOR_ATMEL) += atmel/
+ obj-$(CONFIG_WLAN_VENDOR_BROADCOM) += broadcom/
