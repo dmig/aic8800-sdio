@@ -88,9 +88,12 @@ confirmed driver rollback, but iwd still reported disconnection. Bluetooth
 echoes worked before and after the tests, while continuous probes reset during
 F1 rebind. After a cold power cycle, three more stopped-iwd F1 rebinds passed
 without an SDIO timeout; the continuous Bluetooth probe reset again, while a
-standalone three-packet check passed. The timeout remains unexplained, and
-Bluetooth continuity still needs isolation with `btmon`. Supplier removal and
-suspend qualification remain open. See the
+standalone three-packet check passed. A Bluetooth-only board HCI capture
+reproduced the disconnect without touching F1; the peer sent
+`Remote User Terminated Connection (0x13)` after four echo replies. The
+Bluetooth continuity failure is therefore not evidence of an F1 regression;
+peer-side tracing is still needed. Supplier removal and suspend qualification
+remain open. See the
 [dated qualification report](https://github.com/dmig/arch-h618/blob/main/docs/development/aic8801-qualification-results-2026-12-31.md).
 See the [hardware report](https://github.com/dmig/arch-h618/blob/main/docs/development/aic8801-v6-disconnect-removal-results-2026-12-31.md)
 in the companion tree when published.
