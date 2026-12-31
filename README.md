@@ -80,9 +80,14 @@ hit a timeout and IRQ conflict. Use normal startup order.
 
 A one-shot allocation failure preserved the association and traffic, while
 iwd reported disconnection. The next iwd request never reached the callback.
-WLAN rebind exposed two new station interfaces on one PHY. Trace creation
-by probe and userspace before changing registration. Supplier removal and
-continuous Bluetooth operation across rebind still need qualification.
+The 2026-12-31 integrated Linux 7.3.8 test passed three F1 rebinds with
+iwd active, with one station and matching data after each. Two stopped-iwd
+rebinds also recovered. The third stopped-iwd rebind failed with an SDIO
+power-wake timeout and command timeout. A traced one-shot disconnect rejection
+confirmed driver rollback, but iwd still reported disconnection. Bluetooth
+echoes worked before and after the tests, while continuous probes reset during
+F1 rebind. Supplier removal and suspend qualification remain open. See the
+[dated qualification report](https://github.com/dmig/arch-h618/blob/main/docs/development/aic8801-qualification-results-2026-12-31.md).
 See the [hardware report](https://github.com/dmig/arch-h618/blob/main/docs/development/aic8801-v6-disconnect-removal-results-2026-12-31.md)
 in the companion tree when published.
 
