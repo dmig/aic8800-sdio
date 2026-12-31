@@ -976,13 +976,21 @@ static int aicwf_cfg80211_scan(struct wiphy *wiphy,
 	return 0;
 }
 
+#ifdef AICWF_CFG80211_KEY_TYPE
+typedef enum nl80211_key_type aicwf_key_type_t;
+#define AICWF_GROUP_KEY NL80211_KEYTYPE_GROUP
+#else
+typedef bool aicwf_key_type_t;
+#define AICWF_GROUP_KEY false
+#endif
+
 /*
  * @add_key: add a key with the given parameters. @mac_addr will be %NULL
  *	when adding a group key.
  */
 static int aicwf_cfg80211_add_key(struct wiphy *wiphy, struct wireless_dev *wdev,
 				  int link_id,
-				  u8 key_index, bool pairwise,
+				  u8 key_index, aicwf_key_type_t key_type,
 				  const u8 *mac_addr, struct key_params *params)
 {
 	struct aicwf_hw *aicwf_hw = wiphy_priv(wiphy);
@@ -993,6 +1001,14 @@ static int aicwf_cfg80211_add_key(struct wiphy *wiphy, struct wireless_dev *wdev
 	u8 cipher = 0;
 	struct aicwf_sta *sta = NULL;
 	struct aicwf_key *aicwf_key;
+#ifdef AICWF_CFG80211_KEY_TYPE
+	bool pairwise = key_type == NL80211_KEYTYPE_PAIRWISE;
+
+	if (!pairwise && key_type != NL80211_KEYTYPE_GROUP)
+		return -EOPNOTSUPP;
+#else
+	bool pairwise = key_type;
+#endif
 
 	if (mac_addr) {
 		sta = aicwf_get_sta(aicwf_hw, mac_addr);
@@ -1074,7 +1090,7 @@ static int aicwf_cfg80211_add_key(struct wiphy *wiphy, struct wireless_dev *wdev
  */
 static int aicwf_cfg80211_get_key(struct wiphy *wiphy, struct wireless_dev *wdev,
 				  int link_id,
-				  u8 key_index, bool pairwise,
+				  u8 key_index, aicwf_key_type_t key_type,
 				  const u8 *mac_addr, void *cookie,
 				  void (*callback)(void *cookie, struct key_params *))
 {
@@ -1087,7 +1103,7 @@ static int aicwf_cfg80211_get_key(struct wiphy *wiphy, struct wireless_dev *wdev
  */
 static int aicwf_cfg80211_del_key(struct wiphy *wiphy, struct wireless_dev *wdev,
 				  int link_id,
-				  u8 key_index, bool pairwise,
+				  u8 key_index, aicwf_key_type_t key_type,
 				  const u8 *mac_addr)
 {
 	struct aicwf_hw *aicwf_hw = wiphy_priv(wiphy);
@@ -1227,7 +1243,7 @@ static int aicwf_cfg80211_connect(struct wiphy *wiphy, struct net_device *dev,
 		};
 
 		error = aicwf_cfg80211_add_key(wiphy, &aicwf_vif->wdev, 0,
-					       sme->key_idx, false,
+					       sme->key_idx, AICWF_GROUP_KEY,
 					       NULL, &key_params);
 		if (error)
 			goto rollback;

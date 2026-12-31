@@ -29,3 +29,9 @@ aic8800_fdrv-$(CONFIG_AIC8800_SDIO_SUPPORT) += \
 
 ccflags-y += -I$(srctree)
 ccflags-y += -I$(src)
+
+# Match the target cfg80211 API, including backported headers.
+cfg80211_hdr := $(srctree)/include/net/cfg80211.h
+ifneq ($(shell grep -A3 '[(][*]add_key[)]' $(cfg80211_hdr) | grep 'enum nl80211_key_type'),)
+CFLAGS_aicwf_main.o += -DAICWF_CFG80211_KEY_TYPE
+endif
