@@ -92,8 +92,11 @@ standalone three-packet check passed. A Bluetooth-only board HCI capture
 reproduced the disconnect without touching F1; the peer sent
 `Remote User Terminated Connection (0x13)` after four echo replies. The
 Bluetooth continuity failure is therefore not evidence of an F1 regression;
-peer-side tracing is still needed. Supplier removal and suspend qualification
-remain open. See the
+peer-side tracing is still needed. F2 supplier removal then unbound F1 before
+F2 and left no wiphy; normal reboot restored both functions and WLAN. The
+BSP teardown emitted `aicwf_sdio_func_deinit, bus_if is null` after F1 had
+cleared its device data, so F2 is functional but still needs a clean teardown
+review and retest. Suspend qualification remains open. See the
 [dated qualification report](https://github.com/dmig/arch-h618/blob/main/docs/development/aic8801-qualification-results-2026-12-31.md).
 See the [hardware report](https://github.com/dmig/arch-h618/blob/main/docs/development/aic8801-v6-disconnect-removal-results-2026-12-31.md)
 in the companion tree when published.
