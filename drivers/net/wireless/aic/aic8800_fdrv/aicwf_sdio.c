@@ -1350,9 +1350,15 @@ static int aicwf_sdio_pwrctl_thread(void *data)
 						     sdiodev->aicwf_hw->ws_pwrctrl))
 				continue;
 
-			if ((int)(atomic_read(&sdiodev->tx_priv->tx_pktcnt) <= 0) &&
-			    !sdiodev->tx_priv->cmd_txstate &&
-				atomic_read(&sdiodev->rx_priv->rx_cnt) == 0)
+			/* cmd_txstate clears at bus submission. The firmware may
+			 * still owe us a reply, including for a deferred command.
+			 * The power thread can start before command pool init.
+			 */
+			if ((!READ_ONCE(sdiodev->cmd_mgr.cmd_wq) ||
+			     aicwf_cmd_mgr_idle(&sdiodev->cmd_mgr)) &&
+			    !atomic_read(&sdiodev->tx_priv->tx_pktcnt) &&
+			    !READ_ONCE(sdiodev->tx_priv->cmd_txstate) &&
+			    !atomic_read(&sdiodev->rx_priv->rx_cnt))
 				aicwf_sdio_pwr_stctl(sdiodev, SDIO_SLEEP_ST);
 			else
 				aicwf_sdio_pwrctl_timer(sdiodev, sdiodev->active_duration);
