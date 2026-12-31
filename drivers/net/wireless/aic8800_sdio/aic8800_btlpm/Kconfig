@@ -1,5 +1,6 @@
 config AIC8800_BTLPM_SUPPORT
 	tristate "AIC8800 bluetooth Support"
+	depends on AIC_SDIO_WLAN_SUPPORT && RFKILL
 	help
 	  This is support for aic bluetooh driver.
 

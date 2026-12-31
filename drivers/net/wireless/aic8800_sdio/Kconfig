@@ -1,8 +1,12 @@
 config AIC_SDIO_WLAN_SUPPORT
-	bool "AIC 8800 SDIO wireless Support"
+	tristate "AIC 8800 SDIO wireless Support"
+	depends on MMC
+	depends on m
+	select FW_LOADER
 	default n
 	help
-	  This is support for aic 8800 wireless chip with SDIO interface.
+	  This is support for the AIC8800 SDIO wireless chip. The vendor BSP and
+	  Wi-Fi driver share global symbols and must be built as separate modules.
 
 config AIC_FW_PATH
 	depends on AIC_SDIO_WLAN_SUPPORT
