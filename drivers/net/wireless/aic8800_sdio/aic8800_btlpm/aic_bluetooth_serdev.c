@@ -6,10 +6,13 @@
  * The HCI UART core owns the UART and H4 framing after registration.
  */
 
+#include <linux/atomic.h>
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/errno.h>
 #include <linux/gpio/consumer.h>
+#include <linux/interrupt.h>
+#include <linux/ktime.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/property.h>
@@ -24,13 +27,74 @@
 struct aic_bluetooth {
 	struct hci_uart hu;
 	struct gpio_desc *device_wake;
+	struct gpio_desc *host_wake;
 	struct gpio_desc *reset;
+	int host_wake_irq;
+	atomic64_t host_wake_edges;
+	atomic64_t host_wake_asserted;
+	atomic64_t host_wake_deasserted;
+	atomic_t host_wake_last_level;
+	atomic64_t host_wake_last_ns;
 	bool power_vote;
+	bool host_wake_irq_requested;
 	bool reset_output;
+};
+
+static irqreturn_t aic_bluetooth_host_wake_irq(int irq, void *data)
+{
+	struct aic_bluetooth *bt = data;
+	int level;
+
+	level = gpiod_get_value_cansleep(bt->host_wake);
+	if (level < 0) {
+		dev_err_ratelimited(&bt->hu.serdev->dev,
+				    "Failed to sample host-wake GPIO: %d\n", level);
+		return IRQ_HANDLED;
+	}
+
+	atomic64_inc(&bt->host_wake_edges);
+	if (level)
+		atomic64_inc(&bt->host_wake_asserted);
+	else
+		atomic64_inc(&bt->host_wake_deasserted);
+	atomic_set(&bt->host_wake_last_level, level);
+	atomic64_set(&bt->host_wake_last_ns, ktime_get_ns());
+
+	return IRQ_HANDLED;
+}
+
+static ssize_t host_wake_stats_show(struct device *dev,
+				    struct device_attribute *attr, char *buf)
+{
+	struct hci_uart *hu = dev_get_drvdata(dev);
+	struct aic_bluetooth *bt = container_of(hu, struct aic_bluetooth, hu);
+
+	return sysfs_emit(buf,
+			  "edges=%lld active=%lld inactive=%lld last=%d ns=%lld\n",
+			  (long long)atomic64_read(&bt->host_wake_edges),
+			  (long long)atomic64_read(&bt->host_wake_asserted),
+			  (long long)atomic64_read(&bt->host_wake_deasserted),
+			  atomic_read(&bt->host_wake_last_level),
+			  (long long)atomic64_read(&bt->host_wake_last_ns));
+}
+static DEVICE_ATTR_RO(host_wake_stats);
+
+static struct attribute *aic_bluetooth_attrs[] = {
+	&dev_attr_host_wake_stats.attr,
+	NULL,
+};
+
+static const struct attribute_group aic_bluetooth_attr_group = {
+	.attrs = aic_bluetooth_attrs,
 };
 
 static void aic_bluetooth_release(struct aic_bluetooth *bt)
 {
+	if (bt->host_wake_irq_requested) {
+		free_irq(bt->host_wake_irq, bt);
+		bt->host_wake_irq_requested = false;
+	}
+
 	if (bt->device_wake)
 		gpiod_set_value_cansleep(bt->device_wake, 0);
 	/* PG19 resets Bluetooth only; Wi-Fi has its separate PG18 reset. */
@@ -72,6 +136,11 @@ static int aic_bluetooth_probe(struct serdev_device *serdev)
 		return dev_err_probe(dev, PTR_ERR(bt->device_wake),
 				     "Failed to get device-wake GPIO\n");
 
+	bt->host_wake = devm_gpiod_get_optional(dev, "host-wake", GPIOD_IN);
+	if (IS_ERR(bt->host_wake))
+		return dev_err_probe(dev, PTR_ERR(bt->host_wake),
+				     "Failed to get host-wake GPIO\n");
+
 	bt->reset = devm_gpiod_get(dev, "reset", GPIOD_ASIS);
 	if (IS_ERR(bt->reset))
 		return dev_err_probe(dev, PTR_ERR(bt->reset),
@@ -105,6 +174,44 @@ static int aic_bluetooth_probe(struct serdev_device *serdev)
 
 	bt->hu.init_speed = speed;
 	serdev_device_set_drvdata(serdev, &bt->hu);
+	if (bt->host_wake) {
+		int level;
+
+		atomic64_set(&bt->host_wake_edges, 0);
+		atomic64_set(&bt->host_wake_asserted, 0);
+		atomic64_set(&bt->host_wake_deasserted, 0);
+		atomic64_set(&bt->host_wake_last_ns, 0);
+
+		level = gpiod_get_value_cansleep(bt->host_wake);
+		if (level < 0) {
+			ret = level;
+			goto err_power;
+		}
+		atomic_set(&bt->host_wake_last_level, level);
+
+		bt->host_wake_irq = gpiod_to_irq(bt->host_wake);
+		if (bt->host_wake_irq < 0) {
+			ret = bt->host_wake_irq;
+			goto err_power;
+		}
+
+		ret = request_threaded_irq(bt->host_wake_irq, NULL,
+					   aic_bluetooth_host_wake_irq,
+					   IRQF_TRIGGER_RISING |
+					   IRQF_TRIGGER_FALLING |
+				   IRQF_ONESHOT, dev_name(dev), bt);
+		if (ret)
+			goto err_power;
+		bt->host_wake_irq_requested = true;
+
+		ret = devm_device_add_group(dev, &aic_bluetooth_attr_group);
+		if (ret)
+			goto err_power;
+
+		dev_info(dev,
+			 "host-wake observation armed on IRQ %d, initial logical level %d\n",
+			 bt->host_wake_irq, level);
+	}
 
 	ret = hci_uart_register_h4_device(&bt->hu);
 	if (ret)
