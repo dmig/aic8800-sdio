@@ -15,6 +15,7 @@ aic8800_fdrv-y := \
 	aicwf_main.o \
 	aicwf_mod_params.o \
 	aicwf_platform.o \
+	aicwf_chip_8801.o \
 	aicwf_chip_8800d80.o \
 	aicwf_chip_8800d80n.o \
 	aicwf_chip_ops.o \

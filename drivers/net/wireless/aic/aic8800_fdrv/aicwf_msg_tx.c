@@ -498,6 +498,33 @@ int aicwf_send_arpoffload_en_req(struct aicwf_hw *aicwf_hw,
 	return error;
 }
 
+int aicwf_send_8801_power(struct aicwf_hw *hw)
+{
+	struct mm_set_txpwr_idx_req *idx;
+	struct mm_set_txpwr_ofst_req *ofst;
+	int ret;
+
+	if (hw->nvram.txpwr_idx.enable) {
+		idx = aicwf_msg_zalloc(hw, MM_SET_TXPWR_IDX_LVL_REQ,
+				       TASK_MM, DRV_TASK_ID, sizeof(*idx));
+		if (!idx)
+			return -ENOMEM;
+		idx->txpwr_idx = hw->nvram.txpwr_idx;
+		ret = aicwf_send_msg(hw, idx, 1, MM_SET_TXPWR_IDX_LVL_CFM, NULL, 0);
+		if (ret)
+			return ret;
+	}
+
+	if (!hw->nvram.txpwr_ofst.enable)
+		return 0;
+	ofst = aicwf_msg_zalloc(hw, MM_SET_TXPWR_OFST_REQ,
+				TASK_MM, DRV_TASK_ID, sizeof(*ofst));
+	if (!ofst)
+		return -ENOMEM;
+	ofst->txpwr_ofst = hw->nvram.txpwr_ofst;
+	return aicwf_send_msg(hw, ofst, 1, MM_SET_TXPWR_OFST_CFM, NULL, 0);
+}
+
 int aicwf_send_rf_calib_req(struct aicwf_hw *aicwf_hw,
 			    struct mm_set_rf_calib_cfm *cfm)
 {

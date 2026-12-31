@@ -10,6 +10,9 @@
 #include <linux/completion.h>
 #include <linux/kthread.h>
 #include <linux/pm.h>
+#include <linux/of.h>
+#include "../../aic8800_sdio/aic8800_fdrv/aic_bsp_export.h"
+#include "../../aic8800_sdio/aic8800_fdrv/aic_wifi_ready.h"
 #include <linux/semaphore.h>
 
 #include "aicwf_sdio.h"
@@ -286,6 +289,16 @@ static void aicwf_sdio_hw_reset(struct sdio_func *func)
 		dev_warn(&func->dev, "chip reset failed: %d\n", ret);
 }
 
+/* One soldered combo radio. The serdev client waits for WLAN bring-up. */
+static bool aic8801_powered;
+static bool aic8801_ready;
+
+bool aicwf_wifi_ready(void)
+{
+	return READ_ONCE(aic8801_ready);
+}
+EXPORT_SYMBOL_GPL(aicwf_wifi_ready);
+
 static int aicwf_sdio_probe(struct sdio_func *func,
 			    const struct sdio_device_id *id)
 {
@@ -301,7 +314,16 @@ static int aicwf_sdio_probe(struct sdio_func *func,
 	dev_dbg(&func->dev, "function#: %d\n", func->num);
 
 	if (func->num != 1)
-		return err;
+		return -ENODEV;
+
+	if (func->vendor == SDIO_VENDOR_ID_AIC8801) {
+		struct sdio_func *f2 = func->card->sdio_func[1];
+
+		if (!aic8801_powered || !f2 ||
+		    f2->vendor != SDIO_VENDOR_ID_AIC8801_F2 ||
+		    f2->device != SDIO_DEVICE_ID_AIC8801_F2)
+			return -ENODEV;
+	}
 
 	bus_if =
 		kzalloc_obj(*bus_if, GFP_KERNEL);
@@ -357,18 +379,24 @@ static int aicwf_sdio_probe(struct sdio_func *func,
 		goto fail;
 	}
 
+	if (chipid == PRODUCT_ID_AIC8801)
+		sdiodev->fw_running = true;
+
 	err = aicwf_sdio_platform_init(sdiodev);
 	if (err) {
 		dev_err_probe(&func->dev, err, "platform init fail\n");
 		goto fail_release;
 	}
 	device_disable_async_suspend(sdiodev->dev);
+	if (chipid == PRODUCT_ID_AIC8801)
+		WRITE_ONCE(aic8801_ready, true);
 
 	return 0;
 fail_release:
 	aicwf_sdio_release(sdiodev);
 	aicwf_sdio_func_deinit(sdiodev);
-	aicwf_sdio_hw_reset(func);
+	if (sdiodev->chipid != PRODUCT_ID_AIC8801)
+		aicwf_sdio_hw_reset(func);
 	goto fail_free;
 fail:
 	aicwf_sdio_func_deinit(sdiodev);
@@ -392,9 +420,12 @@ static void aicwf_sdio_remove(struct sdio_func *func)
 	if (!sdiodev)
 		return;
 
+	if (sdiodev->chipid == PRODUCT_ID_AIC8801)
+		WRITE_ONCE(aic8801_ready, false);
 	aicwf_sdio_release(sdiodev);
 	aicwf_sdio_func_deinit(sdiodev);
-	aicwf_sdio_hw_reset(func);
+	if (sdiodev->chipid != PRODUCT_ID_AIC8801)
+		aicwf_sdio_hw_reset(func);
 	kfree(sdiodev->plat);
 	dev_set_drvdata(&sdiodev->func->dev, NULL);
 	kfree(sdiodev);
@@ -492,6 +523,7 @@ static int aicwf_sdio_resume(struct device *dev)
 }
 
 static const struct sdio_device_id aicwf_sdmmc_ids[] = {
+	{SDIO_DEVICE(SDIO_VENDOR_ID_AIC8801, SDIO_DEVICE_ID_AIC8801)},
 	{SDIO_DEVICE(SDIO_VENDOR_ID_AIC8800D80, SDIO_DEVICE_ID_AIC8800D80)},
 	{SDIO_DEVICE(SDIO_VENDOR_ID_AIC8800D80N, SDIO_DEVICE_ID_AIC8800D80N)},
 	{SDIO_DEVICE(SDIO_VENDOR_ID_AIC8800D80N, SDIO_DEVICE_ID_AIC8800D80LN)},
@@ -515,14 +547,42 @@ static struct sdio_driver aicwf_sdio_driver = {
 	},
 };
 
+static void aic8801_power_put(void)
+{
+	if (aic8801_powered) {
+		aicbsp_set_subsys(AIC_WIFI, AIC_PWR_OFF);
+		aic8801_powered = false;
+	}
+}
+
 int aicwf_sdio_register(void)
 {
-	return sdio_register_driver(&aicwf_sdio_driver);
+	int ret;
+
+	/* The BSP temporarily binds function 1 to boot both radio stacks.
+	 * Calling it inside probe would deadlock on the SDIO device lock.
+	 */
+	if (of_machine_is_compatible("transpeed,t98-6k")) {
+		ret = aicbsp_set_subsys(AIC_WIFI, AIC_PWR_ON);
+		if (ret < 0)
+			return -ENODEV;
+		aic8801_powered = true;
+	}
+
+	ret = sdio_register_driver(&aicwf_sdio_driver);
+	if (!ret && aic8801_powered && !aicwf_wifi_ready()) {
+		sdio_unregister_driver(&aicwf_sdio_driver);
+		ret = -ENODEV;
+	}
+	if (ret)
+		aic8801_power_put();
+	return ret;
 }
 
 void aicwf_sdio_exit(void)
 {
 	sdio_unregister_driver(&aicwf_sdio_driver);
+	aic8801_power_put();
 }
 
 /*

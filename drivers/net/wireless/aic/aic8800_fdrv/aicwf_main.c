@@ -2234,12 +2234,14 @@ int aicwf_cfg80211_init(struct aicwf_plat *aicwf_plat, void **platform_data)
 	if (ret)
 		goto err_cache;
 
-	ret = aic_chip_fw_download(aicwf_hw);
-	if (ret)
-		goto err_cache;
-	ret = aicwf_sdio_fw_started(aicwf_hw->sdiodev);
-	if (ret)
-		goto err_cache;
+	if (!aicwf_hw->sdiodev->fw_running) {
+		ret = aic_chip_fw_download(aicwf_hw);
+		if (ret)
+			goto err_cache;
+		ret = aicwf_sdio_fw_started(aicwf_hw->sdiodev);
+		if (ret)
+			goto err_cache;
+	}
 
 	/* set device pointer for wiphy */
 	set_wiphy_dev(wiphy, aicwf_hw->dev);

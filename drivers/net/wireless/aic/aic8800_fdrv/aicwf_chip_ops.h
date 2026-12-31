@@ -75,6 +75,7 @@ struct aic_chip_ops {
 	int (*fw_download)(struct aicwf_hw *aicwf_hw);
 };
 
+extern const struct aic_chip_ops aic_chip_aic8801_ops;
 extern const struct aic_chip_ops aic_chip_aic8800d80_ops;
 extern const struct aic_chip_ops aic_chip_aic8800d80n_ops;
 

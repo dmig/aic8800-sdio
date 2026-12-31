@@ -14,6 +14,13 @@
 
 /* ========== SDIO chip properties ========== */
 static const struct aic_sdio_chip_hw aic_sdio_chip_tbl[] = {
+	[PRODUCT_ID_AIC8801] = {
+		.use_func2 = true,
+		.need_flowctrl_mask = true,
+		.use_flowctrl_msg = true,
+		.wakeup_reg_val = 1,
+		.need_fix_hdr_len = true,
+	},
 	[PRODUCT_ID_AIC8800D80] = {
 		.use_func2 = false,
 		.use_sdiov3_func = true,
@@ -45,6 +52,11 @@ static const struct aic_sdio_chip_hw aic_sdio_chip_tbl[] = {
 
 int aicwf_sdio_chipmatch(u16 vid, u16 did, u16 *chipid)
 {
+	if (vid == SDIO_VENDOR_ID_AIC8801 && did == SDIO_DEVICE_ID_AIC8801) {
+		*chipid = PRODUCT_ID_AIC8801;
+		return 0;
+	}
+
 	if (vid == SDIO_VENDOR_ID_AIC8800D80 &&
 	    did == SDIO_DEVICE_ID_AIC8800D80) {
 		*chipid = PRODUCT_ID_AIC8800D80;
@@ -142,6 +154,8 @@ int aic_chip_fw_download(struct aicwf_hw *aicwf_hw)
 
 const struct aic_chip_ops *aic_chip_ops_select(u16 chipid)
 {
+	if (chipid == PRODUCT_ID_AIC8801)
+		return &aic_chip_aic8801_ops;
 	if (chipid == PRODUCT_ID_AIC8800D80)
 		return &aic_chip_aic8800d80_ops;
 	if (chipid == PRODUCT_ID_AIC8800D80N)

@@ -40,6 +40,7 @@ int aicwf_send_arpoffload_en_req(struct aicwf_hw *aicwf_hw,
 				 struct aicwf_vif *aicwf_vif, u32 ipaddr,
 				 u8 enable);
 
+int aicwf_send_8801_power(struct aicwf_hw *hw);
 int aicwf_send_rf_calib_req(struct aicwf_hw *aicwf_hw,
 			    struct mm_set_rf_calib_cfm *cfm);
 

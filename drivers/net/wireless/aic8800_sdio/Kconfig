@@ -16,6 +16,5 @@ config AIC_FW_PATH
 	  Path to the firmware & config file.
 
 if AIC_SDIO_WLAN_SUPPORT
-source "drivers/net/wireless/aic8800_sdio/aic8800_fdrv/Kconfig"
 source "drivers/net/wireless/aic8800_sdio/aic8800_btlpm/Kconfig"
 endif
