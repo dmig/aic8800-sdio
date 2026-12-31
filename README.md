@@ -107,9 +107,10 @@ after one F2 removal returned one echo then reset. In a later HCI-captured
 F2 run, the post-removal probe passed 3/3; the peer then sent
 `Remote User Terminated Connection (0x13)`. This matches the earlier
 peer-close evidence, but does not explain why the peer ends the link.
-Continuous Bluetooth continuity remains unqualified. Suspend qualification
-remains open. Only `aic8800_bsp.ko` was replaced for this test; the installed
-FDRV and BTLPM modules were kept unchanged. See the
+Continuous Bluetooth continuity remains unqualified. A bounded WLAN transfer
+across three suspend/resume cycles passed with the guarded BSP and unchanged
+FDRV/BTLPM pair. Only `aic8800_bsp.ko` was replaced for the F2 teardown test;
+the installed FDRV and BTLPM modules were kept unchanged. See the
 [dated qualification report](https://github.com/dmig/arch-h618/blob/main/docs/development/aic8801-qualification-results-2026-12-31.md).
 See the [hardware report](https://github.com/dmig/arch-h618/blob/main/docs/development/aic8801-v6-disconnect-removal-results-2026-12-31.md)
 in the companion tree when published.
