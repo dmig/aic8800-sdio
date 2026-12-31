@@ -103,17 +103,19 @@ alternative license terms in binding schemas.
 
 ## Related driver work
 
-These USB driver changes are comparison points. Neither fork was imported.
+The following changes adapt work by Petro Yakovyshyn in the AIC8800DC
+USB driver. The interface change also credits Görkem Gün. These ports
+postdate the 0015 hardware observations above.
 
-* [Kiborgik 2ea82bc](https://github.com/Kiborgik/aic8800dc-linux-patched/commit/2ea82bc)
-  takes the wiphy mutex around probe-time interface creation. Our probe
-  releases it after channel configuration and takes only RTNL before calling
-  cfg80211_register_netdevice(). Linux 7.3 requires both locks. Audit this
-  first, then trace whether userspace added a station before the default
-  station was created. Locking alone cannot prevent two sequential adds.
-* [Kiborgik ca40056](https://github.com/Kiborgik/aic8800dc-linux-patched/commit/ca40056)
-  detects the key API from cfg80211.h. For Linux 7.4 compare our 7.3 key
-  adaptation with the original v6 enum-based callbacks before adding shims.
-* [Kiborgik eadf4b5](https://github.com/Kiborgik/aic8800dc-linux-patched/commit/eadf4b5)
-  suggests checking event order during roaming. The local disconnect
-  rejection involved no observed roam.
+* [Interface registration](https://github.com/Kiborgik/aic8800dc-linux-patched/commit/2ea82bc)
+  takes RTNL and then the wiphy mutex during probe. The SDIO port also skips
+  default station creation if userspace already populated the VIF list.
+  Repeat F1 with iwd active and stopped to check both orders.
+* [Key API detection](https://github.com/Kiborgik/aic8800dc-linux-patched/commit/ca40056)
+  checks the target cfg80211 header for enum nl80211_key_type and keeps
+  the boolean callbacks for 7.3. Confirm the enum branch against 7.4.
+* [Roaming](https://github.com/Kiborgik/aic8800dc-linux-patched/commit/eadf4b5)
+  keeps a requested reassociation pending across the old AP departure,
+  distinguishes firmware roaming from a host request, and ignores results
+  after cancellation. Check successful, failed and cancelled reassociation
+  on two APs. The separate iwd disconnect rejection remains open.
