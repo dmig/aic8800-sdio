@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+root=$(realpath "$(dirname "$0")")
+out=$(realpath "${1:?Usage: ./build-modules KERNEL_OUT NEW_DIRECTORY [JOBS]}")
+dest=$(realpath -m "${2:?Choose an unused directory}")
+test -s "$out/Module.symvers" || { echo "Missing kernel Module.symvers" >&2; exit 1; }
+for symbol in AIC8800_WLAN_SUPPORT AIC_SDIO_WLAN_SUPPORT AIC8800_BTLPM_SUPPORT AIC8800_BTLPM_SERDEV; do
+    grep -qx "CONFIG_$symbol=m" "$out/.config" || { echo "Need CONFIG_$symbol=m" >&2; exit 1; }
+done
+grep -qw hci_uart_register_h4_device "$out/Module.symvers" || { echo "Missing H4 registration export" >&2; exit 1; }
+mkdir "$dest"
+cp -R "$root"/drivers/net/wireless/{aic,aic8800_sdio} "$dest/"
+printf '%s\n' 'obj-m += aic/ aic8800_sdio/' > "$dest/Makefile"
+export DISTCC_HOSTS=${DISTCC_HOSTS:-+zeroconf}
+make -C "$out" M="$dest" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+    'CC=distcc aarch64-linux-gnu-gcc' CONFIG_AIC8800_SDIO_SUPPORT=y \
+    -j"${3:-8}" modules
