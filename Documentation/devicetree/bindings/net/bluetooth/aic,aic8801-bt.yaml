@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/net/bluetooth/aic,aic8801-bt.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: AIC8801 Bluetooth UART controller
+
+maintainers:
+  - Linux Bluetooth maintainers <linux-bluetooth@vger.kernel.org>
+
+description:
+  The AIC8801 Bluetooth controller uses an H4 UART connection and shares
+  chip power and firmware initialization with the AIC8800 SDIO Wi-Fi driver.
+
+allOf:
+  - $ref: /schemas/serial/serial-peripheral-props.yaml#
+
+properties:
+  compatible:
+    const: aic,aic8801-bt
+
+  max-speed:
+    const: 1500000
+    description:
+      Maximum UART baud rate supported by the tested AIC8801 board.
+
+  device-wake-gpios:
+    maxItems: 1
+    description:
+      Host-to-controller wake signal. The board keeps this asserted while the
+      Bluetooth controller is bound.
+
+  reset-gpios:
+    maxItems: 1
+    description:
+      Active-low Bluetooth reset release. This signal is held deasserted while
+      the HCI UART driver is bound.
+
+required:
+  - compatible
+  - max-speed
+  - device-wake-gpios
+  - reset-gpios
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    uart {
+        bluetooth {
+            compatible = "aic,aic8801-bt";
+            max-speed = <1500000>;
+            device-wake-gpios = <&pio 6 17 GPIO_ACTIVE_HIGH>;
+            reset-gpios = <&pio 6 19 GPIO_ACTIVE_LOW>;
+        };
+    };

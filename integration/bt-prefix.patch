@@ -1,0 +1,12 @@
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -74,6 +74,8 @@
+     description: Advantech Corporation
+   "^aeroflexgaisler,.*":
+     description: Aeroflex Gaisler AB
++  "^aic,.*":
++    description: AIC Semiconductor (Shanghai) Co., Ltd.
+   "^aesop,.*":
+     description: AESOP Embedded Forum
+   "^airoha,.*":
+
