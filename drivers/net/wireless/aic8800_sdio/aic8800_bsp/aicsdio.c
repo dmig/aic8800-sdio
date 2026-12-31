@@ -7,6 +7,8 @@
  */
 #include <linux/interrupt.h>
 #include <linux/completion.h>
+#include <linux/mmc/core.h>
+#include <linux/of.h>
 #include <linux/mmc/sdio.h>
 #include <linux/mmc/sdio_ids.h>
 #include <linux/mmc/sdio_func.h>
@@ -52,6 +54,8 @@ extern struct semaphore aicbsp_probe_semaphore;
 
 static const struct sdio_device_id aicbsp_sdmmc_ids[];
 static bool aicbsp_load_fw_in_fdrv = false;
+/* Set only during final power vote release under aicbsp_power_lock. */
+static bool t98_power_down;
 static bool fdrv_no_reg_sdio = false;
 
 #define FW_PATH_MAX 200
@@ -216,7 +220,9 @@ int aicbsp_set_subsys(int subsys, int state)
 //#endif
 		} else {
 		#ifndef CONFIG_PLATFORM_ROCKCHIP
+			t98_power_down = of_machine_is_compatible("transpeed,t98-6k");
 			aicbsp_sdio_exit();
+			t98_power_down = false;
 		#endif
 			aicbsp_platform_power_off();
 		}
@@ -428,7 +434,8 @@ static void aicbsp_sdio_remove(struct sdio_func *func)
 	}
 
 	host = func->card->host;
-	host->caps &= ~MMC_CAP_NONREMOVABLE;
+	if (!of_machine_is_compatible("transpeed,t98-6k"))
+		host->caps &= ~MMC_CAP_NONREMOVABLE;
 
 	bus_if = aicbsp_get_drvdata(&func->dev);
 
@@ -447,6 +454,21 @@ static void aicbsp_sdio_remove(struct sdio_func *func)
 	aicwf_sdio_func_deinit(sdiodev);
 
 	dev_set_drvdata(&sdiodev->func->dev, NULL);
+
+	/* WLAN has unbound and BT is off. Reset through MMC pwrseq before
+	 * another firmware upload. With two drivers MMC would rescan.
+	 */
+	if (t98_power_down && sdiodev->chipid == PRODUCT_ID_AIC8801 &&
+	    func->num == 2 && !sdiodev->func->irq_handler && !func->irq_handler) {
+		int ret = -EBUSY;
+
+		sdio_claim_host(func);
+		if (atomic_read(&func->card->sdio_funcs_probed) == 1)
+			ret = mmc_hw_reset(func->card);
+		sdio_release_host(func);
+		if (ret)
+			dev_warn(&func->dev, "AIC8801 power-down reset: %d\n", ret);
+	}
 	kfree(sdiodev);
 
 done:
