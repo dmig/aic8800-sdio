@@ -519,11 +519,18 @@ static int aicwf_rx_sm_connect_ind(struct aicwf_hw *aicwf_hw,
 	struct ieee80211_channel *chan;
 	const u8 *ht_ie = NULL;
 	const u8 *vht_ie = NULL;
+	int previous;
 
 	if (!aicwf_vif)
 		return 0;
 
 	mutex_lock(&aicwf_vif->conn_mutex);
+	previous = atomic_read(&aicwf_vif->drv_conn_state);
+	/* A late result must not resurrect a cancelled association. */
+	if (previous == AICWF_DRV_STATUS_DISCONNECTED ||
+	    previous == AICWF_DRV_STATUS_DISCONNECTING)
+		goto exit;
+
 	dev = aicwf_vif->ndev;
 	/* Retrieve IE addresses and lengths */
 	req_ie = (const u8 *)ind->assoc_ie_buf;
@@ -587,24 +594,18 @@ static int aicwf_rx_sm_connect_ind(struct aicwf_hw *aicwf_hw,
 			dev_dbg(aicwf_hw->dev, "con ind wep_auth_err %d\n",
 				aicwf_vif->wep_auth_err);
 		}
-		aicwf_set_conn_state(&aicwf_vif->drv_conn_state,
-				     (int)AICWF_DRV_STATUS_DISCONNECTED);
-	} else {
-		aicwf_set_conn_state(&aicwf_vif->drv_conn_state,
-				     (int)AICWF_DRV_STATUS_DISCONNECTED);
 	}
 
-	dev_dbg(aicwf_hw->dev, "ind->roamed:%d ind->status_code:%d aicwf_vif->drv_conn_state:%d\n",
-		ind->roamed, ind->status_code,
-		(int)atomic_read(&aicwf_vif->drv_conn_state));
-
-	if (ind->status_code == 0 &&
-	    (int)atomic_read(&aicwf_vif->drv_conn_state) == AICWF_DRV_STATUS_DISCONNECTING) {
-		dev_dbg(aicwf_hw->dev, "the disconnection has been requested, return it\n");
-		goto exit;
-	}
-
-	if (!ind->roamed) { /* not roaming */
+	/* A requested reassociation completes a connect operation. Only
+	 * autonomous firmware roaming uses the cfg80211 roam notification.
+	 */
+	if (previous == AICWF_DRV_STATUS_ROAMING && ind->status_code) {
+		cfg80211_disconnected(dev, WLAN_REASON_UNSPECIFIED, NULL, 0,
+				      true, GFP_ATOMIC);
+		aicwf_set_conn_state(&aicwf_vif->drv_conn_state,
+				     AICWF_DRV_STATUS_DISCONNECTED);
+		aicwf_external_auth_disable(aicwf_vif);
+	} else if (!ind->roamed || previous != AICWF_DRV_STATUS_CONNECTED) {
 		cfg80211_connect_result(dev, (const u8 *)ind->bssid.array,
 					req_ie, ind->assoc_req_ie_len,
 					rsp_ie, ind->assoc_rsp_ie_len, ind->status_code,
@@ -647,9 +648,9 @@ static int aicwf_rx_sm_connect_ind(struct aicwf_hw *aicwf_hw,
 					     (int)AICWF_DRV_STATUS_CONNECTED);
 			aicwf_vif->sta.link_time = jiffies;
 		}
-		aicwf_vif->sta.is_roam = false;
 	}
 
+	aicwf_vif->sta.is_roam = false;
 	aicwf_vif->connect_result_reported = true;
 	if (ind->status_code == 0) {
 		netif_tx_start_all_queues(dev);
@@ -657,7 +658,6 @@ static int aicwf_rx_sm_connect_ind(struct aicwf_hw *aicwf_hw,
 	}
 
 exit:
-	aicwf_vif->sta.is_roam = false;
 	mutex_unlock(&aicwf_vif->conn_mutex);
 	return 0;
 }
@@ -694,6 +694,8 @@ static int aicwf_rx_sm_disconnect_ind(struct aicwf_hw *aicwf_hw,
 	struct reord_ctrl_info *reord_info, *tmp;
 	u8 *macaddr;
 	struct aicwf_rx_priv *rx_priv;
+	bool roaming;
+	int state;
 
 	dev_dbg(aicwf_hw->dev, "reason code:%d\n", ind->reason_code);
 
@@ -701,8 +703,8 @@ static int aicwf_rx_sm_disconnect_ind(struct aicwf_hw *aicwf_hw,
 		return 0;
 
 	mutex_lock(&aicwf_vif->conn_mutex);
-	if ((int)atomic_read(&aicwf_vif->drv_conn_state) ==
-		(int)AICWF_DRV_STATUS_DISCONNECTED) {
+	state = atomic_read(&aicwf_vif->drv_conn_state);
+	if (state == AICWF_DRV_STATUS_DISCONNECTED) {
 		dev_dbg(aicwf_hw->dev, "is already disconnected, drop disconnect ind");
 		goto unlock;
 	}
@@ -710,13 +712,19 @@ static int aicwf_rx_sm_disconnect_ind(struct aicwf_hw *aicwf_hw,
 	ap = aicwf_vif->sta.ap;
 	dev = aicwf_vif->ndev;
 
-	if (!aicwf_vif->sta.is_roam)
+	/* Keep the pending connect alive across the old AP's departure.
+	 * An explicit disconnect still terminates a roam.
+	 */
+	roaming = state == AICWF_DRV_STATUS_ROAMING ||
+		  (state == AICWF_DRV_STATUS_CONNECTED &&
+		   (ind->ft_over_ds || ind->reassoc));
+	if (!roaming)
 		aicwf_cfg80211_unlink_bss(aicwf_hw, aicwf_vif);
 	else
 		dev_dbg(aicwf_hw->dev, "roaming no aicwf_cfg80211_unlink_bss\n");
 	/* if vif is not up, aicwf_close has already been called */
 	if (aicwf_vif->up) {
-		if (!ind->ft_over_ds && !ind->reassoc) {
+		if (!roaming) {
 			cfg80211_disconnected(dev, ind->reason_code, NULL, 0,
 					      (ind->reason_code < 1), GFP_ATOMIC);
 			aicwf_vif->connect_result_reported = true;
@@ -755,7 +763,7 @@ static int aicwf_rx_sm_disconnect_ind(struct aicwf_hw *aicwf_hw,
 	aicwf_external_auth_disable(aicwf_vif);
 	aicwf_chanctx_unlink(aicwf_vif);
 
-	if (!aicwf_vif->sta.is_roam || (!ind->ft_over_ds && !ind->reassoc)) {
+	if (!roaming) {
 		aicwf_vif->sta.is_roam = false;
 		aicwf_set_conn_state(&aicwf_vif->drv_conn_state,
 				     AICWF_DRV_STATUS_DISCONNECTED);
