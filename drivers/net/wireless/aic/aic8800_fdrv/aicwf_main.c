@@ -488,6 +488,8 @@ bool aicwf_scan_complete(struct aicwf_hw *aicwf_hw, struct wireless_dev *wdev,
 		return false;
 	}
 
+	info.aborted |= aicwf_hw->scan_aborting;
+	aicwf_hw->scan_aborting = false;
 	aicwf_hw->scan_request = NULL;
 	WRITE_ONCE(aicwf_hw->scanning, 0);
 	/* Serialize notification with ndo_stop and release PM before a new scan. */
@@ -946,7 +948,8 @@ static int aicwf_cfg80211_scan(struct wiphy *wiphy,
 	}
 
 	spin_lock_bh(&aicwf_hw->scan_lock);
-	if (aicwf_hw->scan_request || !aicwf_sdio_scan_activity_get(aicwf_hw)) {
+	if (aicwf_hw->reg_suspended || aicwf_hw->scan_request ||
+	    !aicwf_sdio_scan_activity_get(aicwf_hw)) {
 		spin_unlock_bh(&aicwf_hw->scan_lock);
 		return -EBUSY;
 	}
@@ -2023,9 +2026,34 @@ static int aicwf_cfg80211_suspend(struct wiphy *wiphy,
 				  struct cfg80211_wowlan *wowlan)
 {
 	struct aicwf_hw *hw = wiphy_priv(wiphy);
+	struct scan_cancel_cfm cfm = { .status = CO_FAIL };
+	bool cancel;
+	int ret;
 
 	if (wowlan)
 		return 1;
+
+	/* The wiphy mutex excludes new requests. RX can still complete
+	 * this scan while we wait for the firmware, so drop scan_lock.
+	 */
+	spin_lock_bh(&hw->scan_lock);
+	cancel = !!hw->scan_request;
+	hw->scan_aborting = cancel;
+	spin_unlock_bh(&hw->scan_lock);
+
+	if (cancel) {
+		ret = aicwf_send_scanu_cancel_req(hw, &cfm);
+		if (ret || cfm.status != CO_OK) {
+			spin_lock_bh(&hw->scan_lock);
+			hw->scan_aborting = false;
+			spin_unlock_bh(&hw->scan_lock);
+			return -EBUSY;
+		}
+		/* CANCEL_CFM only acknowledges the command. START_CFM
+		 * still owns scan completion and the activity reference.
+		 * The parent SDIO drain waits for it or rejects suspend.
+		 */
+	}
 
 	hw->reg_suspended = true;
 	return 0;

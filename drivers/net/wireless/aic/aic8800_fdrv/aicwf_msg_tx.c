@@ -150,7 +150,10 @@ static int aicwf_send_msg(struct aicwf_hw *aicwf_hw, const void *msg_params,
 	if (reqcfm)
 		cmd->flags |= AICWF_CMD_FLAG_REQ_CFM;
 
-	if (cfm) {
+	/* Suspend cancellation must not poll for an empty queue. The
+	 * reply buffer makes even a deferred cancel wait for its CFM.
+	 */
+	if (cfm && msg->id != SCANU_CANCEL_REQ) {
 		do {
 			if (READ_ONCE(aicwf_hw->cmd_mgr->state) != AICWF_CMD_MGR_STATE_INITED)
 				break;

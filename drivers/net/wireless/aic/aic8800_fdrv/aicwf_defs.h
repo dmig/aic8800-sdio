@@ -287,6 +287,7 @@ struct aicwf_hw {
 	/* Serializes scan ownership, completion and the scan activity reference. */
 	spinlock_t scan_lock;
 	struct cfg80211_scan_request *scan_request;
+	bool scan_aborting;
 	/* The normal scan path owns one SDIO activity until its terminal event. */
 	atomic_t scan_activity_held;
 	struct aicwf_chanctx chanctx_table[NX_CHAN_CTXT_CNT];

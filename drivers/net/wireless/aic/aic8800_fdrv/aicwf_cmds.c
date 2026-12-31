@@ -433,6 +433,13 @@ static int cmd_mgr_msgind(struct aicwf_cmd_mgr *cmd_mgr,
 		if (cmd->reqid == msg->id &&
 		    (cmd->flags & AICWF_CMD_FLAG_WAIT_CFM) &&
 		    !(cmd->flags & AICWF_CMD_FLAG_WAIT_PUSH)) {
+			if (msg->id == SCANU_CANCEL_CFM && cmd->e2a_msg &&
+			    msg->param_len != sizeof(struct scan_cancel_cfm)) {
+				cmd_complete(cmd_mgr, cmd, -EBADMSG);
+				spin_unlock_bh(&cmd_mgr->lock);
+				return -EBADMSG;
+			}
+
 			if (cmd->e2a_msg && msg->param_len > cmd->e2a_msg_len) {
 				spin_unlock_bh(&cmd_mgr->lock);
 				dev_err_ratelimited(sdiodev->dev,
