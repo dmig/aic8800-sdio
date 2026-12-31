@@ -68,6 +68,12 @@ under aic8800_sdio/. Firmware is distributed separately.
 
 ## Hardware findings and open work
 
+**Roaming and reassociation need hardware testing (deferred).** This requires
+a second access point with the same SSID and security settings, a distinct
+BSSID and a way to trigger a handoff. Test successful, failed and cancelled
+reassociation, then verify the selected BSSID and data flow after each case.
+A reconnect to a single AP does not cover this path.
+
 The 0015 candidate associated on 5 GHz and passed WLAN data and Bluetooth
 echo checks. A forced function-1-first probe retried during bootstrap and
 hit a timeout and IRQ conflict. Use normal startup order.
@@ -117,5 +123,4 @@ postdate the 0015 hardware observations above.
 * [Roaming](https://github.com/Kiborgik/aic8800dc-linux-patched/commit/eadf4b5)
   keeps a requested reassociation pending across the old AP departure,
   distinguishes firmware roaming from a host request, and ignores results
-  after cancellation. Check successful, failed and cancelled reassociation
-  on two APs. The separate iwd disconnect rejection remains open.
+  after cancellation. See [deferred hardware testing](#hardware-findings-and-open-work).
