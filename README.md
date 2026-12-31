@@ -92,11 +92,23 @@ standalone three-packet check passed. A Bluetooth-only board HCI capture
 reproduced the disconnect without touching F1; the peer sent
 `Remote User Terminated Connection (0x13)` after four echo replies. The
 Bluetooth continuity failure is therefore not evidence of an F1 regression;
-peer-side tracing is still needed. F2 supplier removal then unbound F1 before
-F2 and left no wiphy; normal reboot restored both functions and WLAN. The
-BSP teardown emitted `aicwf_sdio_func_deinit, bus_if is null` after F1 had
-cleared its device data, so F2 is functional but still needs a clean teardown
-review and retest. Suspend qualification remains open. See the
+peer-side tracing is still needed. F2 supplier removal unbound F1 before F2
+and left no wiphy. The original BSP then called the shared deinit helper after
+F1 had cleared the `sdiodev->dev` driver data, producing
+`aicwf_sdio_func_deinit, bus_if is null`. Commit `08bbf45` guards that call
+with the same `bus_if` ownership check used by the cleanup path. The exact
+`aicqual1` modules built successfully, and four F2 removal runs with the
+guarded BSP passed: all preserved F1-before-F2 unbind order and omitted the
+diagnostic, with no kernel warning, KASAN report, Oops or panic. The candidate
+was installed on the test board with the original BSP saved at
+`/root/aic8800_bsp.ko.before-f2-guard-20261231`; after reboot both functions,
+Wi-Fi, Ethernet and Bluetooth recovered. A short Bluetooth probe immediately
+after one F2 removal returned one echo then reset. In a later HCI-captured
+F2 run, the post-removal probe passed 3/3; the peer then sent
+`Remote User Terminated Connection (0x13)`. This matches the earlier
+peer-close evidence, but does not explain why the peer ends the link.
+Continuous Bluetooth continuity remains unqualified. Suspend qualification
+remains open. See the
 [dated qualification report](https://github.com/dmig/arch-h618/blob/main/docs/development/aic8801-qualification-results-2026-12-31.md).
 See the [hardware report](https://github.com/dmig/arch-h618/blob/main/docs/development/aic8801-v6-disconnect-removal-results-2026-12-31.md)
 in the companion tree when published.
