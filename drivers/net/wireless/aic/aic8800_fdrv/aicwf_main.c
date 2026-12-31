@@ -1295,7 +1295,8 @@ unlock:
 static int aicwf_cfg80211_disconnect(struct wiphy *wiphy, struct net_device *dev,
 				     u16 reason_code)
 {
-	int ret = 0;
+	int previous, ret;
+	bool key_flag;
 	struct aicwf_hw *aicwf_hw = wiphy_priv(wiphy);
 	struct aicwf_vif *aicwf_vif = netdev_priv(dev);
 
@@ -1319,17 +1320,25 @@ static int aicwf_cfg80211_disconnect(struct wiphy *wiphy, struct net_device *dev
 	if (atomic_read(&aicwf_vif->drv_conn_state) == AICWF_DRV_STATUS_CONNECTED ||
 	    atomic_read(&aicwf_vif->drv_conn_state) == AICWF_DRV_STATUS_CONNECTING ||
 	    atomic_read(&aicwf_vif->drv_conn_state) == AICWF_DRV_STATUS_ROAMING) {
+		previous = atomic_read(&aicwf_vif->drv_conn_state);
+		key_flag = aicwf_vif->key_flag;
 		aicwf_set_conn_state(&aicwf_vif->drv_conn_state, AICWF_DRV_STATUS_DISCONNECTING);
 		aicwf_vif->key_flag = true;
 		mutex_unlock(&aicwf_vif->conn_mutex);
 		ret = aicwf_send_sm_disconnect_req(aicwf_hw, aicwf_vif, reason_code);
-		if (aicwf_hw->sdiodev->bus_if->state == BUS_DOWN_ST) {
-			dev_dbg(&wiphy->dev, "bus is down %d\n", ret);
-			mutex_lock(&aicwf_vif->conn_mutex);
-			aicwf_set_conn_state(&aicwf_vif->drv_conn_state,
-					     AICWF_DRV_STATUS_DISCONNECTED);
-			mutex_unlock(&aicwf_vif->conn_mutex);
+		mutex_lock(&aicwf_vif->conn_mutex);
+		if (atomic_read(&aicwf_vif->drv_conn_state) == AICWF_DRV_STATUS_DISCONNECTING) {
+			if (READ_ONCE(aicwf_hw->sdiodev->bus_if->state) == BUS_DOWN_ST) {
+				aicwf_set_conn_state(&aicwf_vif->drv_conn_state,
+						     AICWF_DRV_STATUS_DISCONNECTED);
+			} else if (ret == -ENOMEM || ret == -EBUSY || ret == -EPIPE ||
+				   ret == -ESHUTDOWN || ret == -ENODEV) {
+				/* Rejected locally. A timeout may still produce an indication. */
+				aicwf_set_conn_state(&aicwf_vif->drv_conn_state, previous);
+				aicwf_vif->key_flag = key_flag;
+			}
 		}
+		mutex_unlock(&aicwf_vif->conn_mutex);
 		return ret;
 	}
 
