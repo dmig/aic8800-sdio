@@ -59,6 +59,7 @@
 
 #define SDIO_SLEEP_ST  0
 #define SDIO_ACTIVE_ST 1
+#define SDIO_UNKNOWN_ST 2
 
 #define DATA_FLOW_CTRL_THRESH 2
 

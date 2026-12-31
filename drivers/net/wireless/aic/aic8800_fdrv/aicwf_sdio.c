@@ -481,6 +481,15 @@ static void aicwf_sdio_reopen(struct aic_sdio_dev *sdio)
 			netif_device_attach(vif->ndev);
 }
 
+static int aicwf_sdio_activate(struct aic_sdio_dev *sdio)
+{
+	int ret = aicwf_sdio_pwr_stctl(sdio, SDIO_ACTIVE_ST);
+
+	if (ret || !sdio->chip_hw->auto_ps_support)
+		return ret;
+	return aicwf_sdio_writeb(sdio, sdio->sdio_reg.wakeup_reg, 0x8);
+}
+
 static int aicwf_sdio_suspend(struct device *dev)
 {
 	struct aicwf_bus *bus_if = dev_get_drvdata(dev);
@@ -513,23 +522,29 @@ static int aicwf_sdio_suspend(struct device *dev)
 		return -EBUSY;
 	}
 
-	aicwf_sdio_pwr_stctl(sdio, SDIO_ACTIVE_ST);
-	if (sdio->chip_hw->auto_ps_support &&
-	    aicwf_sdio_writeb(sdio, sdio->sdio_reg.wakeup_reg, 0x8))
-		dev_err(dev, "auto power save toggle failed\n");
-	aicwf_sdio_pwr_stctl(sdio, SDIO_SLEEP_ST);
-	return 0;
+	ret = aicwf_sdio_activate(sdio);
+	if (!ret)
+		ret = aicwf_sdio_pwr_stctl(sdio, SDIO_SLEEP_ST);
+	if (!ret)
+		return 0;
+
+	/* The PM core does not resume a device whose suspend failed. */
+	if (aicwf_sdio_activate(sdio))
+		dev_err(dev, "SDIO rollback failed, leaving queues detached\n");
+	else
+		aicwf_sdio_reopen(sdio);
+	return ret;
 }
 
 static int aicwf_sdio_resume(struct device *dev)
 {
 	struct aicwf_bus *bus_if = dev_get_drvdata(dev);
 	struct aic_sdio_dev *sdio = bus_if->sdiodev;
+	int ret;
 
-	aicwf_sdio_pwr_stctl(sdio, SDIO_ACTIVE_ST);
-	if (sdio->chip_hw->auto_ps_support &&
-	    aicwf_sdio_writeb(sdio, sdio->sdio_reg.wakeup_reg, 0x8))
-		dev_err(dev, "auto power save toggle failed\n");
+	ret = aicwf_sdio_activate(sdio);
+	if (ret)
+		return ret;
 	aicwf_sdio_reopen(sdio);
 	return 0;
 }
@@ -614,7 +629,6 @@ static int aicwf_sdio_bootrom_wakeup(struct aic_sdio_dev *sdiodev)
 					sdiodev->chip_hw->wakeup_reg_val);
 		if (ret) {
 			dev_err(sdiodev->dev, "sdio wakeup fail\n");
-			ret = -1;
 		} else {
 			read_retry = 10;
 			while (read_retry) {
@@ -633,6 +647,8 @@ static int aicwf_sdio_bootrom_wakeup(struct aic_sdio_dev *sdiodev)
 		usleep_range(30, 50);
 	}
 
+	if (!write_retry)
+		return ret ?: -ETIMEDOUT;
 	sdiodev->state = SDIO_ACTIVE_ST;
 	aicwf_sdio_pwrctl_timer(sdiodev, sdiodev->active_duration);
 
@@ -647,7 +663,7 @@ static int aicwf_sdio_bootrom_sleep_allow(struct aic_sdio_dev *sdiodev)
 		dev_dbg(sdiodev->dev, "s\n");
 		ret = aicwf_sdio_writeb(sdiodev, sdiodev->sdio_reg.sleep_reg, 0x10);
 		if (ret)
-			dev_err(sdiodev->dev, "write sleep fail\n");
+			return ret;
 		sdiodev->state = SDIO_SLEEP_ST;
 		aicwf_sdio_pwrctl_timer(sdiodev, 0);
 	} else {
@@ -659,52 +675,28 @@ static int aicwf_sdio_bootrom_sleep_allow(struct aic_sdio_dev *sdiodev)
 
 int aicwf_sdio_wakeup(struct aic_sdio_dev *sdiodev)
 {
-	int ret = 0;
-	int read_retry;
-	int write_retry = 1;
-	int wakeup_reg_val = 0;
+	int ret, retry;
+	u8 val;
 
 	if (!sdiodev->fw_running)
 		return aicwf_sdio_bootrom_wakeup(sdiodev);
 
-	wakeup_reg_val = sdiodev->chip_hw->wakeup_reg_val;
-
-	if (sdiodev->state == SDIO_SLEEP_ST) {
-		dev_dbg(sdiodev->dev, "w\n");
-
-		while (write_retry) {
-			ret = aicwf_sdio_writeb(sdiodev, sdiodev->sdio_reg.wakeup_reg,
-						wakeup_reg_val);
-			if (ret) {
-				dev_err(sdiodev->dev, "sdio wakeup fail\n");
-				ret = -1;
-			} else {
-				read_retry = 50;
-				while (read_retry) {
-					u8 val;
-
-					ret = aicwf_sdio_readb(sdiodev,
-							       sdiodev->sdio_reg.wakeup_reg,
-							       &val);
-					if (ret < 0)
-						dev_err(sdiodev->dev, "sdio wakeup read fail\n");
-					else if ((val & 0x1) == 0)
-						break;
-					read_retry--;
-					usleep_range(50, 60);
-				}
-				if (read_retry != 0)
-					break;
-			}
-			dev_dbg(sdiodev->dev, "write retry:  %d\n", write_retry);
-			write_retry--;
-			usleep_range(40, 50);
+	ret = aicwf_sdio_writeb(sdiodev, sdiodev->sdio_reg.wakeup_reg,
+				sdiodev->chip_hw->wakeup_reg_val);
+	if (ret)
+		return ret;
+	for (retry = 0; retry < 50; retry++) {
+		ret = aicwf_sdio_readb(sdiodev, sdiodev->sdio_reg.wakeup_reg, &val);
+		if (ret)
+			return ret;
+		if (!(val & BIT(0))) {
+			sdiodev->state = SDIO_ACTIVE_ST;
+			aicwf_sdio_pwrctl_timer(sdiodev, sdiodev->active_duration);
+			return 0;
 		}
-
-		sdiodev->state = SDIO_ACTIVE_ST;
-		aicwf_sdio_pwrctl_timer(sdiodev, sdiodev->active_duration);
+		usleep_range(50, 60);
 	}
-	return ret;
+	return -ETIMEDOUT;
 }
 
 int aicwf_sdio_sleep_allow(struct aic_sdio_dev *sdiodev)
@@ -733,29 +725,26 @@ int aicwf_sdio_sleep_allow(struct aic_sdio_dev *sdiodev)
 	    (int)(atomic_read(&sdiodev->rx_priv->rx_cnt) == 0)) {
 		dev_dbg(sdiodev->dev, "s\n");
 		if (!sdiodev->chip_hw->use_func2) {
-			if (aicwf_sdio_writeb(sdiodev, sdiodev->sdio_reg.wakeup_reg, 0x02) < 0)
-				dev_err(sdiodev->dev, "reg:%d write failed\n",
-					sdiodev->sdio_reg.wakeup_reg);
+			ret = aicwf_sdio_writeb(sdiodev, sdiodev->sdio_reg.wakeup_reg, 0x02);
+			if (ret)
+				return ret;
 		} else {
-			if (aicwf_sdio_func2_writeb(sdiodev, sdiodev->sdio_reg.wakeup_reg, 0x2) < 0)
-				dev_err(sdiodev->dev, "reg:%d write failed\n",
-					sdiodev->sdio_reg.wakeup_reg);
-			read_retry = 100;
-			while (read_retry) {
-				val = 0;
-				if (aicwf_sdio_func2_readb(sdiodev,
-							   sdiodev->sdio_reg.wakeup_reg,
-							   &val) < 0)
-					dev_err(sdiodev->dev, "reg %d read fail\n",
-						sdiodev->sdio_reg.wakeup_reg);
-				else if ((val & 0x2) == 0)
+			ret = aicwf_sdio_func2_writeb(sdiodev, sdiodev->sdio_reg.wakeup_reg,
+						      0x02);
+			if (ret)
+				return ret;
+			for (read_retry = 100; read_retry; read_retry--) {
+				ret = aicwf_sdio_func2_readb(sdiodev,
+							     sdiodev->sdio_reg.wakeup_reg,
+							     &val);
+				if (ret)
+					return ret;
+				if (!(val & BIT(1)))
 					break;
-				dev_err(sdiodev->dev, "val:%d\n", val);
-				read_retry--;
-				if (read_retry < 90)
-					dev_dbg(sdiodev->dev, "warning: read cnt %d\n", read_retry);
 				usleep_range(50, 60);
 			}
+			if (!read_retry)
+				return -ETIMEDOUT;
 		}
 		sdiodev->state = SDIO_SLEEP_ST;
 		aicwf_sdio_pwrctl_timer(sdiodev, 0);
@@ -771,7 +760,7 @@ int aicwf_sdio_pwr_stctl(struct aic_sdio_dev *sdiodev, uint target)
 	int ret = 0;
 
 	if (sdiodev->bus_if->state == BUS_DOWN_ST)
-		return -1;
+		return -ENODEV;
 
 	down(&sdiodev->pwrctl_wakeup_sema);
 
@@ -784,11 +773,23 @@ int aicwf_sdio_pwr_stctl(struct aic_sdio_dev *sdiodev, uint target)
 
 	switch (target) {
 	case SDIO_ACTIVE_ST:
-		aicwf_sdio_wakeup(sdiodev);
+		ret = aicwf_sdio_wakeup(sdiodev);
 		break;
 	case SDIO_SLEEP_ST:
-		aicwf_sdio_sleep_allow(sdiodev);
+		ret = aicwf_sdio_sleep_allow(sdiodev);
 		break;
+	default:
+		ret = -EINVAL;
+	}
+	if (ret) {
+		/* A failed acknowledgement leaves the actual state uncertain.
+		 * Require a real wake transaction even on suspend rollback.
+		 */
+		sdiodev->state = SDIO_UNKNOWN_ST;
+		dev_err_ratelimited(sdiodev->dev, "SDIO power target %u failed: %d\n",
+				    target, ret);
+	} else if (sdiodev->state != target) {
+		ret = -EBUSY;
 	}
 
 	up(&sdiodev->pwrctl_wakeup_sema);
