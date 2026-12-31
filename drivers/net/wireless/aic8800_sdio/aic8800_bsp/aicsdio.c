@@ -464,7 +464,9 @@ static void aicbsp_sdio_remove(struct sdio_func *func)
 	}
 
 	aicwf_sdio_release(sdiodev);
-	aicwf_sdio_func_deinit(sdiodev);
+	/* WLAN may have already cleared the function-1 drvdata during removal. */
+	if (dev_get_drvdata(sdiodev->dev) == bus_if)
+		aicwf_sdio_func_deinit(sdiodev);
 
 	/* Function 1 may have been handed off to WLAN after bootstrap. */
 	if (dev_get_drvdata(&sdiodev->func->dev) == bus_if)
