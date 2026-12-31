@@ -323,6 +323,14 @@ static int aicwf_sdio_probe(struct sdio_func *func,
 		    f2->vendor != SDIO_VENDOR_ID_AIC8801_F2 ||
 		    f2->device != SDIO_DEVICE_ID_AIC8801_F2)
 			return -ENODEV;
+
+		/* Function 2 supplies the firmware and the message registers.
+		 * Unbind WLAN before the BSP tears down the shared card.
+		 */
+		if (!device_link_add(&func->dev, &f2->dev, DL_FLAG_AUTOREMOVE_CONSUMER))
+			return -EINVAL;
+		if (READ_ONCE(f2->dev.links.status) != DL_DEV_DRIVER_BOUND)
+			return -EPROBE_DEFER;
 	}
 
 	bus_if =

@@ -351,7 +351,11 @@ static int aicbsp_sdio_probe(struct sdio_func *func,
 	host = func->card->host;
 	host->caps |= MMC_CAP_NONREMOVABLE;
 
-	func = func->card->sdio_func[1 - 1]; //replace 2 with 1
+	func = func->card->sdio_func[0];
+	if (!func)
+		return -ENODEV;
+	if (func->vendor == SDIO_VENDOR_ID_AIC8801 && dev_get_drvdata(&func->dev))
+		return -EBUSY;
 
 	sdio_dbg("%s after replace:%d\n", __func__, func->num);
 
@@ -453,7 +457,9 @@ static void aicbsp_sdio_remove(struct sdio_func *func)
 	aicwf_sdio_release(sdiodev);
 	aicwf_sdio_func_deinit(sdiodev);
 
-	dev_set_drvdata(&sdiodev->func->dev, NULL);
+	/* Function 1 may have been handed off to WLAN after bootstrap. */
+	if (dev_get_drvdata(&sdiodev->func->dev) == bus_if)
+		dev_set_drvdata(&sdiodev->func->dev, NULL);
 
 	/* WLAN has unbound and BT is off. Reset through MMC pwrseq before
 	 * another firmware upload. With two drivers MMC would rescan.
