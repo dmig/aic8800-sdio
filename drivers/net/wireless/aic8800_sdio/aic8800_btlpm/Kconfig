@@ -4,3 +4,14 @@ config AIC8800_BTLPM_SUPPORT
 	help
 	  This is support for aic bluetooh driver.
 
+config AIC8800_BTLPM_SERDEV
+	tristate "AIC8800 Bluetooth UART serdev support"
+	depends on AIC8800_BTLPM_SUPPORT && AIC8800_WLAN_SUPPORT
+	depends on BT_HCIUART && BT_HCIUART_H4 && BT_HCIUART_SERDEV
+	depends on GPIOLIB && OF
+	help
+	  Bind the AIC8801 Bluetooth child to its UART through serdev and H4.
+	  The AIC8800 Bluetooth power vote is managed by the AIC BSP.
+	  This option replaces the legacy platform Bluetooth transport for
+	  board builds and keeps standard BlueZ HCI registration.
+

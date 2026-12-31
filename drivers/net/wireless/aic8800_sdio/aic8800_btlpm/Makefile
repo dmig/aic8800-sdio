@@ -13,11 +13,16 @@ CONFIG_PLATFORM_UBUNTU ?= y
 CONFIG_SUPPORT_LPM ?= n
 CONFIG_AUTO_PM ?= n
 
+ifneq ($(filter y m,$(CONFIG_AIC8800_BTLPM_SERDEV)),)
+aic8800_btlpm-y := aic_bluetooth_serdev.o
+ccflags-y += -I$(srctree)/drivers/bluetooth
+else
 aic8800_btlpm-y := \
 	aic_bluetooth_main.o \
 	rfkill.o \
 
 aic8800_btlpm-$(CONFIG_SUPPORT_LPM) += lpm.o
+endif
 
 ccflags-y += -DAIC_TRACE_INCLUDE_PATH=$(src)
 
