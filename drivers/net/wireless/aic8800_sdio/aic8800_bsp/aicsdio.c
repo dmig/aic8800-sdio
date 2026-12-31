@@ -2058,14 +2058,15 @@ void *aicwf_sdio_bus_init(struct aic_sdio_dev *sdiodev)
 	rx_priv = aicwf_rx_init(sdiodev);
 	if (!rx_priv) {
 		sdio_err("rx init fail\n");
-		goto fail;
+		return NULL;
 	}
 	sdiodev->rx_priv = rx_priv;
 
 	tx_priv = aicwf_tx_init(sdiodev);
 	if (!tx_priv) {
 		sdio_err("tx init fail\n");
-		goto fail;
+		aicwf_rx_deinit(rx_priv);
+		return NULL;
 	}
 	sdiodev->tx_priv = tx_priv;
 	aicwf_frame_queue_init(&tx_priv->txq, 8, TXQLEN);
@@ -2087,8 +2088,10 @@ void *aicwf_sdio_bus_init(struct aic_sdio_dev *sdiodev)
 #endif
 	ret = aicwf_bus_init(0, sdiodev->dev);
 	if (ret < 0) {
-		sdio_err("bus init fail\n");
-		goto fail;
+		/* aicwf_bus_init() already stopped its partial bus. */
+		aicwf_tx_deinit(tx_priv);
+		aicwf_rx_deinit(rx_priv);
+		return NULL;
 	}
 
 	ret  = aicwf_bus_start(bus_if);
