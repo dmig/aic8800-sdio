@@ -1,0 +1,31 @@
+--- a/drivers/bluetooth/hci_h4.c
++++ b/drivers/bluetooth/hci_h4.c
+@@ -143,6 +143,16 @@
+ 	.flush		= h4_flush,
+ };
+ 
++int hci_uart_register_h4_device(struct hci_uart *hu)
++{
++#if IS_ENABLED(CONFIG_BT_HCIUART_SERDEV)
++	return hci_uart_register_device(hu, &h4p);
++#else
++	return -EOPNOTSUPP;
++#endif
++}
++EXPORT_SYMBOL_GPL(hci_uart_register_h4_device);
++
+ int __init h4_init(void)
+ {
+ 	return hci_uart_register_proto(&h4p);
+
+--- a/drivers/bluetooth/hci_uart.h
++++ b/drivers/bluetooth/hci_uart.h
+@@ -111,6 +111,7 @@
+ 	return hci_uart_register_device_priv(hu, p, 0);
+ }
+ 
++int hci_uart_register_h4_device(struct hci_uart *hu);
+ void hci_uart_unregister_device(struct hci_uart *hu);
+ 
+ int hci_uart_tx_wakeup(struct hci_uart *hu);
+
