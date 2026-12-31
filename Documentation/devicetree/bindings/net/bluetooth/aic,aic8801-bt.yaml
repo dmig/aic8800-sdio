@@ -31,6 +31,13 @@ properties:
       Host-to-controller wake signal. The board keeps this asserted while the
       Bluetooth controller is bound.
 
+  host-wake-gpios:
+    maxItems: 1
+    description:
+      Optional controller-to-host wake signal. When present, the driver
+      observes both edges and exposes counters in host_wake_stats. This input
+      does not enable Bluetooth wake from system suspend.
+
   reset-gpios:
     maxItems: 1
     description:
@@ -54,6 +61,7 @@ examples:
             compatible = "aic,aic8801-bt";
             max-speed = <1500000>;
             device-wake-gpios = <&pio 6 17 GPIO_ACTIVE_HIGH>;
+            host-wake-gpios = <&pio 6 16 GPIO_ACTIVE_HIGH>;
             reset-gpios = <&pio 6 19 GPIO_ACTIVE_LOW>;
         };
     };
