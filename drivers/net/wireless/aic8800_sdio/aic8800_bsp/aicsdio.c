@@ -372,9 +372,13 @@ static int aicbsp_sdio_probe(struct sdio_func *func,
 		kfree(bus_if);
 		return -ENOMEM;
 	}
-    aicbsp_sdiodev = sdiodev;
-
 	err = aicwf_sdio_chipmatch(sdiodev, func->vendor, func->device);
+	if (err) {
+		kfree(sdiodev);
+		kfree(bus_if);
+		return -ENODEV;
+	}
+	aicbsp_sdiodev = sdiodev;
 
 	sdiodev->func = func;
 	if(sdiodev->chipid == PRODUCT_ID_AIC8800DC || sdiodev->chipid == PRODUCT_ID_AIC8800DW){
@@ -404,6 +408,7 @@ static int aicbsp_sdio_probe(struct sdio_func *func,
 
 	if (aicwf_sdio_bus_init(sdiodev) == NULL) {
 		sdio_err("sdio bus init err\r\n");
+		err = -EIO;
 		goto fail;
 	}
 
@@ -414,7 +419,11 @@ static int aicbsp_sdio_probe(struct sdio_func *func,
 	return 0;
 fail:
 	aicwf_sdio_func_deinit(sdiodev);
-	dev_set_drvdata(&func->dev, NULL);
+	if (dev_get_drvdata(&func->dev) == bus_if)
+		dev_set_drvdata(&func->dev, NULL);
+	if (sdiodev->func_msg && dev_get_drvdata(&sdiodev->func_msg->dev) == bus_if)
+		dev_set_drvdata(&sdiodev->func_msg->dev, NULL);
+	aicbsp_sdiodev = NULL;
 	kfree(sdiodev);
 	kfree(bus_if);
 	return err;
@@ -672,18 +681,21 @@ static void aicbsp_platform_power_off(void)
 
 int aicbsp_sdio_init(void)
 {
+	int ret;
 
-	if (sdio_register_driver(&aicbsp_sdio_driver)) {
-		return -1;
-	} else {
-		//may add mmc_rescan here
-	}
-	if (down_timeout(&aicbsp_probe_semaphore, msecs_to_jiffies(2000)) != 0){
-		printk("%s aicbsp_sdio_probe fail\r\n", __func__);
-		return -1;
+	/* Serialized by aicbsp_power_lock. A late probe from the previous
+	 * registration may have signalled while unregister was waiting.
+	 */
+	sema_init(&aicbsp_probe_semaphore, 0);
+	ret = sdio_register_driver(&aicbsp_sdio_driver);
+	if (ret)
+		return ret;
+
+	if (down_timeout(&aicbsp_probe_semaphore, msecs_to_jiffies(2000))) {
+		sdio_unregister_driver(&aicbsp_sdio_driver);
+		return -ETIMEDOUT;
 	}
 
-	
 	return 0;
 }
 
