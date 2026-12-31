@@ -287,25 +287,6 @@ static ssize_t cpmode_show(struct device *dev,
 	return count;
 }
 
-static ssize_t cpmode_store(struct device *dev,
-	struct device_attribute *attr, const char *buf, size_t count)
-{
-	unsigned long val;
-	int err = kstrtoul(buf, 0, &val);
-	if (err)
-		return err;
-
-	if (val >= AICBSP_CPMODE_MAX) {
-		pr_err("mode value must less than %d\n", AICBSP_CPMODE_MAX);
-		return -EINVAL;
-	}
-
-	aicbsp_info.cpmode = val;
-	printk("%s, set mode to: %lu[%s] done\n", __func__, val, aicbsp_firmware_list[val].desc);
-
-	return count;
-}
-
 static ssize_t hwinfo_show(struct device *dev,
 	struct device_attribute *attr, char *buf)
 {
@@ -351,50 +332,14 @@ static ssize_t hwinfo_store(struct device *dev,
 	return count;
 }
 
-static ssize_t fwdebug_show(struct device *dev,
-	struct device_attribute *attr, char *buf)
-{
-	ssize_t count = 0;
-
-	count += sprintf(&buf[count], "fw log status: %s\n",
-			aicbsp_info.fwlog_en ? "on" : "off");
-
-	return count;
-}
-
-static ssize_t fwdebug_store(struct device *dev,
-	struct device_attribute *attr, const char *buf, size_t count)
-{
-	long val;
-	int err = kstrtol(buf, 0, &val);
-
-	if (err) {
-		pr_err("invalid input\n");
-		return err;
-	}
-
-	if (val > 1 || val < 0) {
-		pr_err("must be 0 or 1\n");
-		return -EINVAL;
-	}
-
-	aicbsp_info.fwlog_en = val;
-	return count;
-}
-
-static DEVICE_ATTR(cpmode, S_IRUGO | S_IWUSR,
-		cpmode_show, cpmode_store);
+static DEVICE_ATTR_RO(cpmode);
 
 static DEVICE_ATTR(hwinfo, S_IRUGO | S_IWUSR,
 		hwinfo_show, hwinfo_store);
 
-static DEVICE_ATTR(fwdebug, S_IRUGO | S_IWUSR,
-		fwdebug_show, fwdebug_store);
-
 static struct attribute *aicbsp_attributes[] = {
 	&dev_attr_cpmode.attr,
 	&dev_attr_hwinfo.attr,
-	&dev_attr_fwdebug.attr,
 	NULL,
 };
 
@@ -405,14 +350,11 @@ static struct attribute_group aicbsp_attribute_group = {
 
 int testmode = AICBSP_CPMODE_DEFAULT;
 int adap_test = 0;
-module_param(testmode, int, 0660);
-module_param(adap_test, int, 0660);
 
 
 static int __init aicbsp_init(void)
 {
 	int ret;
-	printk("%s\n", __func__);
 	printk("AIC8800_SDIO driver ver:%s-mm2", RELEASE_DATE);
 
 	aicbsp_info.cpmode = testmode;
@@ -466,7 +408,6 @@ static void __exit aicbsp_exit(void)
 #ifdef CONFIG_PREALLOC_TXQ
     aicwf_prealloc_txq_free();
 #endif
-	printk("%s\n", __func__);
 }
 
 module_init(aicbsp_init);

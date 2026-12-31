@@ -236,7 +236,7 @@ err1:
 	aicbsp_platform_power_off();
 
 err0:
-	sdio_dbg("%s, fail to set %s power state to %d\n", __func__, aicbsp_subsys_name(subsys), state);
+	sdio_err("%s, fail to set %s power state to %d\n", __func__, aicbsp_subsys_name(subsys), state);
 	mutex_unlock(&aicbsp_power_lock);
 	return -1;
 }
@@ -491,7 +491,7 @@ static int aicbsp_sdio_suspend(struct device *dev)
 	/* keep power while host suspended */
 	err = sdio_set_host_pm_flags(func, MMC_PM_KEEP_POWER);
 	if (err) {
-		sdio_dbg("%s: error while trying to keep power\n", __func__);
+		sdio_err("%s: error while trying to keep power\n", __func__);
 		return err;
 	}
 
@@ -574,7 +574,7 @@ static int aicbsp_platform_power_on(void)
 	sema_init(&aic_chipup_sem, 0);
 	ret = aicbsp_reg_sdio_notify(&aic_chipup_sem);
 	if (ret) {
-		sdio_dbg("%s aicbsp_reg_sdio_notify fail(%d)\n", __func__, ret);
+		sdio_err("%s aicbsp_reg_sdio_notify fail(%d)\n", __func__, ret);
 			return ret;
 	}
 

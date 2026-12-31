@@ -34,8 +34,8 @@
 #define sdio_err(fmt, ...)          pr_err("aicbsp: sdio_err:<%s,%d>: " fmt, __func__, __LINE__, ##__VA_ARGS__)
 #define usb_err(fmt, ...)           pr_err("aicbsp: usb_err:<%s,%d>: " fmt, __func__, __LINE__, ##__VA_ARGS__)
 #if DBG_LEVEL >= DEBUG_DEBUG_LEVEL
-#define sdio_dbg(fmt, ...)          printk("aicbsp: " fmt, ##__VA_ARGS__)
-#define usb_dbg(fmt, ...)           printk("aicbsp: " fmt, ##__VA_ARGS__)
+#define sdio_dbg(fmt, ...)          pr_debug("aicbsp: " fmt, ##__VA_ARGS__)
+#define usb_dbg(fmt, ...)           pr_debug("aicbsp: " fmt, ##__VA_ARGS__)
 #else
 #define sdio_dbg(fmt, ...)
 #define usb_dbg(fmt, ...)
