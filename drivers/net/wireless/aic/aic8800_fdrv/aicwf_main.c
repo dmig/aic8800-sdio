@@ -2009,7 +2009,34 @@ static int aicwf_cfg80211_dump_station(struct wiphy *wiphy,
 	return -ENOENT;
 }
 
+/* cfg80211 serializes these callbacks and regulatory updates with RTNL. */
+static int aicwf_cfg80211_suspend(struct wiphy *wiphy,
+				  struct cfg80211_wowlan *wowlan)
+{
+	struct aicwf_hw *hw = wiphy_priv(wiphy);
+
+	if (wowlan)
+		return 1;
+
+	hw->reg_suspended = true;
+	return 0;
+}
+
+static int aicwf_cfg80211_resume(struct wiphy *wiphy)
+{
+	struct aicwf_hw *hw = wiphy_priv(wiphy);
+
+	hw->reg_suspended = false;
+	if (!hw->reg_pending)
+		return 0;
+
+	hw->reg_pending = false;
+	return aicwf_send_me_chan_config_req(hw);
+}
+
 static struct cfg80211_ops aicwf_cfg80211_ops = {
+	.suspend = aicwf_cfg80211_suspend,
+	.resume = aicwf_cfg80211_resume,
 	.add_virtual_intf = aicwf_cfg80211_add_iface,
 	.del_virtual_intf = aicwf_cfg80211_del_iface,
 	.change_virtual_intf = aicwf_cfg80211_change_iface,
@@ -2072,6 +2099,12 @@ static void aicwf_reg_notifier(struct wiphy *wiphy,
 {
 	struct aicwf_hw *aicwf_hw = wiphy_priv(wiphy);
 	int ret;
+
+	/* The parent SDIO function can reject commands until it resumes. */
+	if (aicwf_hw->reg_suspended) {
+		aicwf_hw->reg_pending = true;
+		return;
+	}
 
 	/* cfg80211 has already applied the rules to this wiphy's channels. */
 	ret = aicwf_send_me_chan_config_req(aicwf_hw);

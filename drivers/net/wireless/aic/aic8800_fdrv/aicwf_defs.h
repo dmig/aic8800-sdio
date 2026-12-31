@@ -340,6 +340,8 @@ struct aicwf_hw {
 	struct completion chan_config_complete;
 	/* A failed update requires reprobe before transmitting again. */
 	bool regdom_failed;
+	bool reg_suspended;
+	bool reg_pending;
 	int tx_power_limit;
 	u8 vendor_info;
 	bool fwlog_en;
