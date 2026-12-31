@@ -139,9 +139,10 @@ struct aic_sdio_dev {
 	const struct aic_sdio_chip_hw *chip_hw;
 	struct aic_sdio_reg sdio_reg;
 
-	/* lock for ws */
+	/* Serialize admission and the final idle check. */
 	spinlock_t wslock;
-	atomic_t suspending;
+	bool draining;
+	bool suspended;
 	atomic_t activity_count;
 	wait_queue_head_t activity_waitq;
 

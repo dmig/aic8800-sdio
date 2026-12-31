@@ -78,6 +78,7 @@ struct aicwf_cmd_mgr {
 	enum aicwf_cmd_mgr_state state;
 	/* Protects manager state, the command queue and command completion flags. */
 	spinlock_t lock;
+	bool blocked;
 	u32 next_tkn;
 	u32 queue_sz;
 	u32 max_queue_sz;
@@ -109,6 +110,7 @@ static inline void put_u16(u8 *buf, u16 data)
 }
 
 int aicwf_cmd_mgr_init(struct aicwf_cmd_mgr *cmd_mgr);
+bool aicwf_cmd_mgr_idle(struct aicwf_cmd_mgr *cmd_mgr);
 int aicwf_cmd_mgr_get(struct aicwf_cmd_mgr *cmd_mgr);
 void aicwf_cmd_mgr_put(struct aicwf_cmd_mgr *cmd_mgr);
 void aicwf_cmd_mgr_stop(struct aicwf_cmd_mgr *cmd_mgr);

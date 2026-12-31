@@ -14,7 +14,7 @@
 #include <linux/list.h>
 #include "aicwf_sdio.h"
 
-static bool cmd_mgr_idle(struct aicwf_cmd_mgr *cmd_mgr)
+bool aicwf_cmd_mgr_idle(struct aicwf_cmd_mgr *cmd_mgr)
 {
 	unsigned long flags;
 	bool idle;
@@ -34,7 +34,9 @@ int aicwf_cmd_mgr_get(struct aicwf_cmd_mgr *cmd_mgr)
 	if (!READ_ONCE(cmd_mgr->cmd_wq))
 		return -ESHUTDOWN;
 	spin_lock_bh(&cmd_mgr->lock);
-	if (cmd_mgr->state != AICWF_CMD_MGR_STATE_INITED) {
+	if (cmd_mgr->blocked) {
+		ret = -EBUSY;
+	} else if (cmd_mgr->state != AICWF_CMD_MGR_STATE_INITED) {
 		ret = cmd_mgr->state == AICWF_CMD_MGR_STATE_CRASHED ?
 			-EPIPE : -ESHUTDOWN;
 	} else {
@@ -572,7 +574,7 @@ void aicwf_cmd_mgr_stop(struct aicwf_cmd_mgr *cmd_mgr)
 	spin_unlock_bh(&cmd_mgr->lock);
 	cmd_mgr->drain(cmd_mgr);
 	/* A direct sender may still submit or queue work before its last put. */
-	wait_event(cmd_mgr->users_wait, cmd_mgr_idle(cmd_mgr));
+	wait_event(cmd_mgr->users_wait, aicwf_cmd_mgr_idle(cmd_mgr));
 	flush_workqueue(wq);
 }
 

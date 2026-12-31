@@ -29,31 +29,31 @@
  * mechanism. Track SDIO work explicitly so suspend can quiesce it without
  * inspecting wakeup-source internals.
  */
-bool aicwf_sdio_activity_get(struct aicwf_hw *aicwf_hw,
-			     struct wakeup_source *ws)
+static bool aicwf_activity_get(struct aicwf_hw *hw, struct wakeup_source *ws,
+			       bool submission)
 {
-	struct aic_sdio_dev *sdiodev;
+	struct aic_sdio_dev *sdio;
+	unsigned long flags;
+	bool allowed;
 
-	if (!aicwf_hw || !ws)
+	if (!hw || !hw->sdiodev || !ws)
 		return false;
 
-	sdiodev = aicwf_hw->sdiodev;
-	if (!sdiodev || READ_ONCE(sdiodev->quiesced) ||
-	    unlikely(atomic_read(&sdiodev->suspending)))
-		return false;
+	sdio = hw->sdiodev;
+	spin_lock_irqsave(&sdio->wslock, flags);
+	allowed = !READ_ONCE(sdio->quiesced) && !sdio->suspended &&
+		  !(submission && sdio->draining);
+	if (allowed)
+		atomic_inc(&sdio->activity_count);
+	spin_unlock_irqrestore(&sdio->wslock, flags);
+	if (allowed)
+		__pm_stay_awake(ws);
+	return allowed;
+}
 
-	atomic_inc(&sdiodev->activity_count);
-	/* Order the activity increment before checking the suspend gate. */
-	smp_mb__after_atomic();
-	if (READ_ONCE(sdiodev->quiesced) ||
-	    unlikely(atomic_read(&sdiodev->suspending))) {
-		if (atomic_dec_and_test(&sdiodev->activity_count))
-			wake_up_all(&sdiodev->activity_waitq);
-		return false;
-	}
-
-	__pm_stay_awake(ws);
-	return true;
+bool aicwf_sdio_activity_get(struct aicwf_hw *hw, struct wakeup_source *ws)
+{
+	return aicwf_activity_get(hw, ws, false);
 }
 
 void aicwf_sdio_activity_put(struct aicwf_hw *aicwf_hw,
@@ -90,7 +90,7 @@ bool aicwf_sdio_scan_activity_get(struct aicwf_hw *aicwf_hw)
 	if (WARN_ON_ONCE(atomic_cmpxchg(&aicwf_hw->scan_activity_held, 0, 1)))
 		return false;
 
-	if (!aicwf_sdio_activity_get(aicwf_hw, aicwf_hw->ws_scan)) {
+	if (!aicwf_activity_get(aicwf_hw, aicwf_hw->ws_scan, true)) {
 		atomic_set(&aicwf_hw->scan_activity_held, 0);
 		return false;
 	}
@@ -432,93 +432,105 @@ static void aicwf_sdio_remove(struct sdio_func *func)
 	kfree(bus_if);
 }
 
+/* Keep IRQ and bus workers running until all accepted work has drained.
+ * A deferred command retains a pool reference after its sender returns.
+ */
+static bool aicwf_sdio_try_freeze(struct aic_sdio_dev *sdio)
+{
+	unsigned long flags;
+	bool idle;
+
+	spin_lock_irqsave(&sdio->wslock, flags);
+	idle = !atomic_read(&sdio->activity_count) &&
+	       aicwf_cmd_mgr_idle(&sdio->cmd_mgr) &&
+	       !atomic_read(&sdio->rx_priv->rx_cnt) &&
+	       !atomic_read(&sdio->tx_priv->tx_pktcnt) &&
+	       !READ_ONCE(sdio->tx_priv->cmd_txstate);
+	if (idle)
+		sdio->suspended = true;
+	spin_unlock_irqrestore(&sdio->wslock, flags);
+	return idle;
+}
+
+static void aicwf_block_commands(struct aic_sdio_dev *sdio, bool block)
+{
+	/* Serialize with the caller reference acquired by cmd_mgr_get(). */
+	spin_lock_bh(&sdio->cmd_mgr.lock);
+	sdio->cmd_mgr.blocked = block;
+	spin_unlock_bh(&sdio->cmd_mgr.lock);
+}
+
+static void aicwf_sdio_reopen(struct aic_sdio_dev *sdio)
+{
+	struct aicwf_vif *vif;
+
+	spin_lock_irq(&sdio->wslock);
+	sdio->suspended = false;
+	sdio->draining = false;
+	spin_unlock_irq(&sdio->wslock);
+	aicwf_block_commands(sdio, false);
+
+	if (atomic_read(&sdio->rx_priv->rx_cnt))
+		complete(&sdio->bus_if->busrx_trgg);
+	if (atomic_read(&sdio->tx_priv->tx_pktcnt) ||
+	    READ_ONCE(sdio->tx_priv->cmd_txstate))
+		complete(&sdio->bus_if->bustx_trgg);
+
+	list_for_each_entry(vif, &sdio->aicwf_hw->vifs, list)
+		if (vif->ndev)
+			netif_device_attach(vif->ndev);
+}
+
 static int aicwf_sdio_suspend(struct device *dev)
 {
-	int ret = 0;
 	struct aicwf_bus *bus_if = dev_get_drvdata(dev);
-	struct aic_sdio_dev *sdiodev = bus_if->sdiodev;
-	mmc_pm_flag_t sdio_flags;
-	struct aicwf_vif *aicwf_vif, *tmp;
-	int sus_abort = 0;
+	struct aic_sdio_dev *sdio = bus_if->sdiodev;
+	struct aicwf_vif *vif;
+	long left;
+	int ret;
 
-	/* Check host PM support before changing network or chip state. */
-	sdio_flags = sdio_get_host_pm_caps(sdiodev->func);
-	if (!(sdio_flags & MMC_PM_KEEP_POWER))
+	if (!(sdio_get_host_pm_caps(sdio->func) & MMC_PM_KEEP_POWER))
 		return -EINVAL;
-	ret = sdio_set_host_pm_flags(sdiodev->func, MMC_PM_KEEP_POWER);
+	ret = sdio_set_host_pm_flags(sdio->func, MMC_PM_KEEP_POWER);
 	if (ret)
 		return ret;
 
-	list_for_each_entry_safe(aicwf_vif, tmp, &sdiodev->aicwf_hw->vifs, list) {
-		if (aicwf_vif->ndev)
-			netif_device_detach(aicwf_vif->ndev);
-	}
+	aicwf_block_commands(sdio, true);
+	spin_lock_irq(&sdio->wslock);
+	sdio->draining = true;
+	spin_unlock_irq(&sdio->wslock);
+	list_for_each_entry(vif, &sdio->aicwf_hw->vifs, list)
+		if (vif->ndev)
+			netif_device_detach(vif->ndev);
+	synchronize_net();
 
-	aicwf_sdio_pwr_stctl(sdiodev, SDIO_ACTIVE_ST);
-	if (sdiodev->chip_hw->auto_ps_support) {
-		dev_dbg(dev, "auto_ps enter\n");
-		ret = aicwf_sdio_writeb(sdiodev, sdiodev->sdio_reg.wakeup_reg, 0x8);
-		if (ret)
-			dev_err(dev, "sdio enter auto_ps fail\n");
-	}
-
-	atomic_set(&sdiodev->suspending, 1);
-	/* Publish the suspend gate before checking outstanding activity. */
-	smp_mb__after_atomic();
-	if (!wait_event_timeout(sdiodev->activity_waitq,
-				atomic_read(&sdiodev->activity_count) == 0,
-				msecs_to_jiffies(600)))
-		sus_abort = 1;
-	if (sus_abort) {
-		atomic_set(&sdiodev->suspending, 0);
-		dev_dbg(dev, "ws active dont suspend\n");
-
-		aicwf_sdio_pwr_stctl(sdiodev, SDIO_ACTIVE_ST);
-		if (sdiodev->chip_hw->auto_ps_support) {
-			dev_dbg(dev, "auto_ps abort\n");
-			ret = aicwf_sdio_writeb(sdiodev, sdiodev->sdio_reg.wakeup_reg, 0x8);
-			if (ret)
-				dev_err(dev, "sdio exit auto_ps fail\n");
-		}
-		list_for_each_entry_safe(aicwf_vif, tmp, &sdiodev->aicwf_hw->vifs, list) {
-			if (aicwf_vif->ndev) {
-				dev_dbg(dev, "suspend restore\n");
-				netif_device_attach(aicwf_vif->ndev);
-			}
-		}
+	left = wait_event_timeout(sdio->cmd_mgr.users_wait,
+				  aicwf_cmd_mgr_idle(&sdio->cmd_mgr),
+				  msecs_to_jiffies(600));
+	if (!left || !wait_event_timeout(sdio->activity_waitq,
+					 aicwf_sdio_try_freeze(sdio), left)) {
+		aicwf_sdio_reopen(sdio);
 		return -EBUSY;
 	}
 
-	aicwf_sdio_pwr_stctl(sdiodev, SDIO_SLEEP_ST);
-
+	aicwf_sdio_pwr_stctl(sdio, SDIO_ACTIVE_ST);
+	if (sdio->chip_hw->auto_ps_support &&
+	    aicwf_sdio_writeb(sdio, sdio->sdio_reg.wakeup_reg, 0x8))
+		dev_err(dev, "auto power save toggle failed\n");
+	aicwf_sdio_pwr_stctl(sdio, SDIO_SLEEP_ST);
 	return 0;
 }
 
 static int aicwf_sdio_resume(struct device *dev)
 {
-	int ret;
 	struct aicwf_bus *bus_if = dev_get_drvdata(dev);
-	struct aic_sdio_dev *sdiodev = bus_if->sdiodev;
-	struct aicwf_vif *aicwf_vif, *tmp;
+	struct aic_sdio_dev *sdio = bus_if->sdiodev;
 
-	list_for_each_entry_safe(aicwf_vif, tmp, &sdiodev->aicwf_hw->vifs, list) {
-		if (aicwf_vif->ndev) {
-			dev_dbg(dev, "resume netif_attach\n");
-			netif_device_attach(aicwf_vif->ndev);
-		}
-	}
-
-	aicwf_sdio_pwr_stctl(sdiodev, SDIO_ACTIVE_ST);
-
-	if (sdiodev->chip_hw->auto_ps_support) {
-		dev_dbg(dev, "auto_ps exit\n");
-		ret = aicwf_sdio_writeb(sdiodev, sdiodev->sdio_reg.wakeup_reg, 0x8);
-		if (ret)
-			dev_err(dev, "sdio exit auto_ps fail\n");
-	}
-
-	atomic_set(&sdiodev->suspending, 0);
-
+	aicwf_sdio_pwr_stctl(sdio, SDIO_ACTIVE_ST);
+	if (sdio->chip_hw->auto_ps_support &&
+	    aicwf_sdio_writeb(sdio, sdio->sdio_reg.wakeup_reg, 0x8))
+		dev_err(dev, "auto power save toggle failed\n");
+	aicwf_sdio_reopen(sdio);
 	return 0;
 }
 
@@ -1892,7 +1904,6 @@ void *aicwf_sdio_bus_init(struct aic_sdio_dev *sdiodev)
 		goto fail;
 	}
 
-	atomic_set(&sdiodev->suspending, 0);
 	atomic_set(&sdiodev->activity_count, 0);
 	init_waitqueue_head(&sdiodev->activity_waitq);
 	ret = aicwf_bus_init(0, sdiodev->dev);
