@@ -100,3 +100,20 @@ in the companion tree when published.
 
 See [COPYING](COPYING) for GPLv2. Preserve individual file notices and
 alternative license terms in binding schemas.
+
+## Related driver work
+
+These USB driver changes are comparison points. Neither fork was imported.
+
+* [Kiborgik 2ea82bc](https://github.com/Kiborgik/aic8800dc-linux-patched/commit/2ea82bc)
+  takes the wiphy mutex around probe-time interface creation. Our probe
+  releases it after channel configuration and takes only RTNL before calling
+  cfg80211_register_netdevice(). Linux 7.3 requires both locks. Audit this
+  first, then trace whether userspace added a station before the default
+  station was created. Locking alone cannot prevent two sequential adds.
+* [Kiborgik ca40056](https://github.com/Kiborgik/aic8800dc-linux-patched/commit/ca40056)
+  detects the key API from cfg80211.h. For Linux 7.4 compare our 7.3 key
+  adaptation with the original v6 enum-based callbacks before adding shims.
+* [Kiborgik eadf4b5](https://github.com/Kiborgik/aic8800dc-linux-patched/commit/eadf4b5)
+  suggests checking event order during roaming. The local disconnect
+  rejection involved no observed roam.
