@@ -2468,20 +2468,21 @@ int aicwf_cfg80211_init(struct aicwf_plat *aicwf_plat, void **platform_data)
 	*platform_data = aicwf_hw;
 
 	rtnl_lock();
-
-	/* Add an initial station interface */
-	vif = aicwf_interface_add(aicwf_hw, "wlan%d", NET_NAME_UNKNOWN,
-				  NL80211_IFTYPE_STATION, NULL);
-
+	wiphy_lock(wiphy);
+	/* Userspace can create a station as soon as the wiphy is visible. */
+	if (list_empty(&aicwf_hw->vifs)) {
+		vif = aicwf_interface_add(aicwf_hw, "wlan%d", NET_NAME_UNKNOWN,
+					  NL80211_IFTYPE_STATION, NULL);
+		if (!vif)
+			ret = -ENOMEM;
+	}
+	wiphy_unlock(wiphy);
 	rtnl_unlock();
 
-	if (!vif) {
+	if (ret) {
 		wiphy_err(wiphy, "Failed to instantiate a network device\n");
-		ret = -ENOMEM;
 		goto err_add_interface;
 	}
-
-	pr_debug("new interface create %s\n", vif->ndev->name);
 
 	return 0;
 
