@@ -1823,7 +1823,7 @@ int aicwf_sdio_func_init(struct aic_sdio_dev *sdiodev)
     udelay(100);
 #if 1//SDIO CLOCK SETTING
 	if (feature.sdio_clock > 0) {
-		host->ios.clock = feature.sdio_clock;
+		host->ios.clock = min(feature.sdio_clock, host->f_max);
 		host->ops->set_ios(host, &host->ios);
 		sdio_dbg("Set SDIO Clock %d MHz\n", host->ios.clock/1000000);
 	}
@@ -1943,7 +1943,7 @@ int aicwf_sdiov3_func_init(struct aic_sdio_dev *sdiodev)
     msleep(1);
 #if 1//SDIO CLOCK SETTING
 	if ((feature.sdio_clock > 0) && (host->ios.timing != MMC_TIMING_UHS_DDR50)) {
-		host->ios.clock = feature.sdio_clock;
+		host->ios.clock = min(feature.sdio_clock, host->f_max);
 		host->ops->set_ios(host, &host->ios);
 		sdio_dbg("Set SDIO Clock %d MHz\n", host->ios.clock/1000000);
 	}
